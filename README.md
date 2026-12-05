@@ -37,3 +37,6 @@ installs the language servers, and nvim-treesitter compiles the parsers. Restart
 - **Persian / Arabic text** is displayed right-to-left via an overlay
   (`lua/mehrshad/core/rtl.lua`), since Neovim and most terminals have no bidi support.
   `:RtlToggle` turns it off.
+- **Git Workbench** is bundled under `vendor/git-workbench.nvim` and requires Git 2.41+
+  for its commands. Open it with `Space w w` or `:GitWorkbench`. This config uses the
+  development checkout at `E:/codes/git-workbench.nvim` when it is available.

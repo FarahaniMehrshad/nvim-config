@@ -21,15 +21,26 @@ return {
     end,
     keys = {
       { "<leader>e", "<cmd>NvimTreeToggle<CR>", desc = "Toggle file explorer" },
-      { "<leader>E", "<cmd>NvimTreeFindFileToggle<CR>", desc = "Reveal current file in explorer" },
+      { "<leader>E", "<cmd>NvimTreeFindFile<CR>", desc = "Reveal current file in explorer" },
     },
     config = function()
       vim.cmd([[ highlight NvimTreeIndentMarker guifg=#3FC5FF ]])
       require("nvim-tree").setup({
-        view = { width = 35 },
+        view = {
+          width = function() return math.max(1, math.min(35, math.floor(vim.o.columns / 5))) end,
+          preserve_window_proportions = true,
+        },
         renderer = { indent_markers = { enable = true } },
         filters = { custom = { "^.git$" } },
         git = { ignore = false },
+      })
+      local tree = require("nvim-tree.api").tree
+      local group = vim.api.nvim_create_augroup("MehrshadNvimTreeLayout", { clear = true })
+      vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
+        group = group,
+        callback = function()
+          if tree.is_visible() then tree.resize() end
+        end,
       })
     end,
   },
@@ -77,6 +88,7 @@ return {
       spec = {
         { "<leader>f", group = "find" },
         { "<leader>g", group = "git" },
+        { "<leader>w", group = "Git Workbench" },
         { "<leader>s", group = "split" },
         { "<leader>t", group = "tab" },
         { "<leader>c", group = "code" },

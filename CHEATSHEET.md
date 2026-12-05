@@ -39,7 +39,7 @@
 | Key | Action |
 |---|---|
 | `Space e` | Toggle explorer |
-| `Space E` | Toggle explorer and reveal current file |
+| `Space E` | Reveal current file in explorer |
 | `Ctrl+h` / `Ctrl+l` | Focus explorer / back to editor |
 
 **Inside the tree:**

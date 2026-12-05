@@ -6,3 +6,4 @@ require("mehrshad.core.options")
 require("mehrshad.core.keymaps")
 require("mehrshad.core.rtl") -- show Persian/Arabic text right-to-left
 require("mehrshad.lazy")
+require("mehrshad.core.persian")

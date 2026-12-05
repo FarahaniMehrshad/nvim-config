@@ -8,7 +8,7 @@ opt.shiftwidth = 2
 opt.expandtab = true
 opt.autoindent = true
 
-opt.wrap = true
+opt.wrap = false
 
 opt.ignorecase = true
 opt.smartcase = true
@@ -56,4 +56,18 @@ vim.diagnostic.config({
 -- briefly highlight yanked text
 vim.api.nvim_create_autocmd("TextYankPost", {
   callback = function() vim.hl.on_yank() end,
+})
+
+-- Save modified files when leaving Insert mode, a buffer, or Neovim focus.
+vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave", "FocusLost" }, {
+  group = vim.api.nvim_create_augroup("AutoSave", { clear = true }),
+  callback = function(event)
+    local opts = vim.bo[event.buf]
+    if opts.buftype == "" and opts.modified and not opts.readonly
+      and vim.api.nvim_buf_get_name(event.buf) ~= "" then
+      vim.api.nvim_buf_call(event.buf, function()
+        vim.cmd("silent update")
+      end)
+    end
+  end,
 })
