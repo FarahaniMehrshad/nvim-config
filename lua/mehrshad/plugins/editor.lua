@@ -1,3 +1,70 @@
+local api = vim.api
+
+local function is_tiled_window(win)
+  local config = api.nvim_win_get_config(win)
+  return config.relative == "" and not config.external
+end
+
+local function is_editor_window(win)
+  local buf = api.nvim_win_get_buf(win)
+  return vim.bo[buf].buftype == "" and not vim.b[buf].git_workbench
+    and not vim.wo[win].previewwindow and not vim.wo[win].winfixbuf
+end
+
+local function remember_editor_window()
+  local win = api.nvim_get_current_win()
+  if is_tiled_window(win) and is_editor_window(win) then
+    vim.t.last_editor_window = win
+  end
+end
+
+local function workbench_session(win)
+  if api.nvim_win_is_valid(win) then
+    return vim.b[api.nvim_win_get_buf(win)].git_workbench
+  end
+end
+
+local function telescope_selection_window(picker)
+  local origin = picker.original_win_id
+  if not workbench_session(origin) then
+    return 0
+  end
+
+  local tab = api.nvim_win_get_tabpage(origin)
+  local last_editor = vim.t[tab].last_editor_window
+  local right_edge, sidebar_edge = 0, 0
+  local editors = {}
+  for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+    if is_tiled_window(win) then
+      local column = api.nvim_win_get_position(win)[2]
+      local edge = column + api.nvim_win_get_width(win)
+      right_edge = math.max(right_edge, edge)
+
+      local buf = api.nvim_win_get_buf(win)
+      if vim.bo[buf].filetype == "NvimTree" or vim.b[buf].git_workbench then
+        sidebar_edge = math.max(sidebar_edge, edge)
+      elseif is_editor_window(win) then
+        editors[#editors + 1] = { win = win, column = column, edge = edge }
+      end
+    end
+  end
+
+  local destination
+  for _, editor in ipairs(editors) do
+    if editor.edge == right_edge and editor.column >= sidebar_edge then
+      if editor.win == last_editor then
+        return editor.win
+      end
+      destination = destination or editor.win
+    end
+  end
+  if destination then
+    return destination
+  end
+
+  local buf = api.nvim_create_buf(true, false)
+  return api.nvim_open_win(buf, false, { split = "right", win = -1 })
+end
 -- General editing / UI plugins
 return {
   -- your existing editing plugins
@@ -51,9 +118,36 @@ return {
     branch = "master",
     dependencies = { "nvim-lua/plenary.nvim", "nvim-tree/nvim-web-devicons" },
     cmd = "Telescope",
+    init = function()
+      local group = api.nvim_create_augroup("MehrshadTelescopeEditorWindow", { clear = true })
+      api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
+        group = group,
+        callback = remember_editor_window,
+      })
+      remember_editor_window()
+    end,
     keys = {
       { "<leader>ff", "<cmd>Telescope find_files<cr>", desc = "Find files" },
       { "<leader>fs", "<cmd>Telescope live_grep<cr>", desc = "Find string (live grep)" },
+      {
+        "<leader>fn",
+        function()
+          local matches = vim.fs.find("node_modules", {
+            path = vim.fn.expand("%:p:h"), upward = true, type = "directory", limit = 1,
+          })
+          local node_modules = matches[1]
+          if not node_modules then
+            vim.notify("No node_modules directory found above this file", vim.log.levels.WARN)
+            return
+          end
+          require("telescope.builtin").live_grep({
+            search_dirs = { node_modules },
+            additional_args = { "--hidden", "--no-ignore", "--follow" },
+            file_ignore_patterns = {},
+          })
+        end,
+        desc = "Search text in node_modules",
+      },
       { "<leader>fc", "<cmd>Telescope grep_string<cr>", desc = "Find string under cursor" },
       { "<leader>fb", "<cmd>Telescope buffers<cr>", desc = "Find buffers" },
       { "<leader>fh", "<cmd>Telescope help_tags<cr>", desc = "Find help" },
@@ -65,8 +159,10 @@ return {
     },
     config = function()
       local actions = require("telescope.actions")
+      local action_state = require("telescope.actions.state")
       require("telescope").setup({
         defaults = {
+          get_selection_window = telescope_selection_window,
           path_display = { "smart" },
           file_ignore_patterns = { "node_modules", "%.git/", "dist/", "%.angular/" },
           mappings = {
@@ -74,6 +170,27 @@ return {
               ["<C-k>"] = actions.move_selection_previous,
               ["<C-j>"] = actions.move_selection_next,
             },
+          },
+        },
+        pickers = {
+          live_grep = {
+            attach_mappings = function()
+              local function correct_match_column(prompt_bufnr)
+                local picker = action_state.get_current_picker(prompt_bufnr)
+                local entry = action_state.get_selected_entry()
+                if workbench_session(picker.original_win_id) and entry and entry.col then
+                  -- Ripgrep reports one-based columns, but Telescope passes them to nvim_win_set_cursor.
+                  entry.col = entry.col - 1
+                end
+              end
+
+              for _, action in ipairs({
+                actions.select_default, actions.select_horizontal, actions.select_vertical, actions.select_tab,
+              }) do
+                action:enhance({ pre = correct_match_column })
+              end
+              return true
+            end,
           },
         },
       })
@@ -85,6 +202,10 @@ return {
     "folke/which-key.nvim",
     event = "VeryLazy",
     opts = {
+      filter = function(mapping)
+        local is_persian_alias = type(mapping.desc) == "string" and vim.startswith(mapping.desc, "Persian keyboard: ")
+        return not (is_persian_alias and vim.startswith(mapping.lhs, vim.g.mapleader))
+      end,
       spec = {
         { "<leader>f", group = "find" },
         { "<leader>g", group = "git" },

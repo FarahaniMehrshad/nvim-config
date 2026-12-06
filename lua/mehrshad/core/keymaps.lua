@@ -14,8 +14,14 @@ keymap.set("i", "jj", "<ESC>")
 -- clear search highlights
 keymap.set("n", "<leader>nh", ":nohl<CR>", { desc = "Clear search highlights" })
 
+-- Toggle between the current and previously used buffer.
+keymap.set('n', '<leader><leader>', '<C-^>', { desc = 'Switch to previous buffer' })
+
 -- delete single character without copying into register
 keymap.set("n", "x", '"_x')
+
+-- Delete a visual selection without replacing the yank register.
+keymap.set('x', 'D', '"_d', { desc = 'Delete selection without yanking' })
 
 -- increment/decrement numbers
 keymap.set("n", "<leader>+", "<C-a>", { desc = "Increment number" })
@@ -44,7 +50,6 @@ keymap.set("v", "K", ":m '<-2<CR>gv=gv", { desc = "Move selection up" })
 
 -- Neovim 0.11+ ships default LSP maps starting with "gr" (grn, grr, gra, gri, grt).
 -- They clash with vim-ReplaceWithRegister's gr{motion}, so remove them;
--- LSP actions are mapped in plugins/lsp.lua instead.
 for _, lhs in ipairs({ "grn", "grr", "gri", "grt" }) do
   pcall(vim.keymap.del, "n", lhs)
 end

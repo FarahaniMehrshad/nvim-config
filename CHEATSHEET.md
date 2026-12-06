@@ -11,6 +11,8 @@
 | `jj` | Insert | Exit insert mode |
 | `Space nh` | Normal | Clear search highlights |
 | `x` | Normal | Delete character (without copying it) |
+| D | Visual | Delete selection without yanking |
+| Space Space | Normal | Toggle between the current and previous buffer |
 | `Space +` / `Space -` | Normal | Increment / decrement number |
 | `J` / `K` | Visual | Move selected lines down / up |
 | `u` / `Ctrl+r` | Normal | Undo / redo (undo history survives restarts) |
@@ -25,6 +27,7 @@
 | `Space se` | Make splits equal size |
 | `Space sx` | Close current split |
 | `Space sm` | Maximize / restore current split |
+| Ctrl + `` ` `` | Toggle terminal in the focused file's folder |
 | `Ctrl+h` / `Ctrl+j` / `Ctrl+k` / `Ctrl+l` | Move to left / down / up / right window |
 | `Ctrl+w w` | Cycle through windows |
 | `Ctrl+w p` | Jump to previous window |
@@ -67,6 +70,7 @@
 |---|---|
 | `Space ff` | Find files |
 | `Space fs` | Search text in project (live grep) |
+| `Space fn` | Search file contents in the nearest `node_modules` directory |
 | `Space fc` | Search word under cursor |
 | `Space fb` | Open buffers |
 | `Space fr` | Recent files |
@@ -76,31 +80,12 @@
 
 ---
 
-## Code Intelligence (LSP)
+## Angular Build Errors
 
-Active for Angular, TypeScript, HTML, CSS/SCSS, JSON, Lua, Emmet.
-
-| Key | Mode | Action |
-|---|---|---|
-| `gd` | Normal | Go to definition |
-| `gD` | Normal | Go to declaration |
-| `gR` | Normal | Show references |
-| `gi` | Normal | Go to implementation |
-| `gt` | Normal | Go to type definition |
-| `K` | Normal | Hover documentation |
-| `Ctrl+s` | Insert | Signature help (function parameters) |
-| `Space ca` | Normal/Visual | Code actions (quick fix, auto-import) |
-| `Space rn` | Normal | Rename symbol |
-| `Space ci` | Normal | Organize imports |
-| `Space d` | Normal | Show diagnostics for current line |
-| `Space D` | Normal | List all diagnostics in buffer |
-| `]d` / `[d` | Normal | Next / previous diagnostic |
-| `Space rs` | Normal | Restart LSP |
-| `Ctrl+o` / `Ctrl+i` | Normal | Jump back / forward (after `gd` etc.) |
+In an external PowerShell terminal opened in your Angular project, run `& "$env:LOCALAPPDATA\nvim\angular-start.ps1"`. It runs `npm run start` there and logs the output. In Neovim, press `Space qe` to open the error dialog. Type to filter, press Enter to jump to the selected error, or press Esc to close. The errors are also loaded into quickfix. Use `:cnext` / `:cprev` to navigate; `:AngularQuickfix` runs the same action.
 
 ---
-
-## Autocompletion (blink.cmp)
+## Completion (blink.cmp)
 
 | Key | Action |
 |---|---|
@@ -176,10 +161,9 @@ Format-on-save is off; enable it in `lua/mehrshad/plugins/formatting.lua`.
 | Command | Purpose |
 |---|---|
 | `:Lazy` | Manage / update plugins |
-| `:Mason` | Manage language servers and tools |
+| `:Mason` | Manage formatter tools (Prettier, Stylua) |
 | `:TSUpdate` | Update Tree-sitter parsers |
 | `:checkhealth` | Diagnose problems |
-| `:LspInfo` / `:checkhealth vim.lsp` | See which language servers are attached |
 | `:Telescope keymaps` | Search all keymaps |
 | `:RtlToggle` | Toggle right-to-left display of Persian text (display only; insert mode shows the real text on the cursor line) |
 
@@ -195,7 +179,6 @@ All in `%LOCALAPPDATA%\nvim\`:
 | `lua/mehrshad/core/keymaps.lua` | General keymaps |
 | `lua/mehrshad/core/rtl.lua` | Right-to-left display of Persian/Arabic text |
 | `lua/mehrshad/plugins/editor.lua` | Explorer, Telescope, git, UI plugins |
-| `lua/mehrshad/plugins/lsp.lua` | Language servers + LSP keymaps |
 | `lua/mehrshad/plugins/completion.lua` | Autocompletion |
 | `lua/mehrshad/plugins/formatting.lua` | Prettier / formatting |
 | `lua/mehrshad/plugins/treesitter.lua` | Syntax highlighting parsers |

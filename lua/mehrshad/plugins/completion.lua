@@ -1,4 +1,4 @@
--- Autocompletion popup (IDE-style suggestions from LSP, snippets, paths, buffer words)
+-- Completion popup (snippets, paths, and words from open buffers)
 return {
   "saghen/blink.cmp",
   version = "1.*", -- release tag => downloads prebuilt fuzzy-matcher binary
@@ -19,8 +19,7 @@ return {
       menu = { border = "rounded" },
       ghost_text = { enabled = true },
     },
-    signature = { enabled = true, window = { border = "rounded" } },
-    sources = { default = { "lsp", "path", "snippets", "buffer" } },
+    sources = { default = { "path", "snippets", "buffer" } },
     fuzzy = { implementation = "prefer_rust_with_warning" },
   },
 }

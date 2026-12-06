@@ -435,6 +435,18 @@ local function open_panel(session)
   layout_changes(changes.win, true)
   view.map(changes, 'n', '<CR>', function() show_diff(session, view.row(changes)) end, 'Open diff or expand group')
   view.map(changes, 'n', 'o', function() edit_source(session, view.row(changes)) end, 'Open source file')
+  view.map(changes, 'n', '<C-k>', function()
+    local row = view.row(changes)
+    if not row or not row.file then return end
+    local path = fs.join(session.repo.root, row.file.path)
+    vim.lsp.util.open_floating_preview({ view.display(path) }, 'text', {
+      border = 'rounded',
+      focus = false,
+      wrap = true,
+      max_width = math.max(1, math.min(100, vim.o.columns - 4)),
+      close_events = { 'CursorMoved', 'BufLeave', 'WinLeave', 'InsertEnter' },
+    })
+  end, 'Show full file path')
   view.bind_multiple(changes, '<Space>', function(rows) toggle(session, rows) end, 'Include or exclude changes')
   view.bind_multiple(changes, 'm', function(rows) move(session, rows) end, 'Move changes')
   view.bind_multiple(changes, 's', function(rows) stage_rows(session, rows, false) end, 'Stage paths')

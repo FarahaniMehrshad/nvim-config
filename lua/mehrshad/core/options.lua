@@ -34,9 +34,9 @@ opt.undofile = true -- persistent undo across sessions
 opt.scrolloff = 8
 opt.mouse = "a"
 
--- machine-specific Python for :python3 plugins; only used if it exists on this machine
-local python = "C:/Users/Mehrshad/AppData/Local/Programs/Python/Python312/python.exe"
-if vim.uv.fs_stat(python) then vim.g.python3_host_prog = python end
+-- Allow a separate Python environment for Neovim providers.
+local python = vim.env.NVIM_PYTHON3_HOST_PROG
+if python and python ~= "" then vim.g.python3_host_prog = python end
 
 -- Diagnostics (errors/warnings from LSP)
 vim.diagnostic.config({
@@ -56,6 +56,28 @@ vim.diagnostic.config({
 -- briefly highlight yanked text
 vim.api.nvim_create_autocmd("TextYankPost", {
   callback = function() vim.hl.on_yank() end,
+})
+
+-- Restore the last cursor position saved in ShaDa when a file is reopened.
+vim.api.nvim_create_autocmd("BufWinEnter", {
+  group = vim.api.nvim_create_augroup("RestoreFileCursor", { clear = true }),
+  callback = function(event)
+    local buf = event.buf
+    if vim.bo[buf].buftype ~= "" or vim.api.nvim_buf_get_name(buf) == ""
+      or vim.b[buf].file_cursor_restored
+    then
+      return
+    end
+
+    vim.b[buf].file_cursor_restored = true
+    if vim.tbl_contains({ "gitcommit", "gitrebase" }, vim.bo[buf].filetype) then return end
+
+    local cursor = vim.api.nvim_win_get_cursor(0)
+    local saved = vim.api.nvim_buf_get_mark(buf, '"')
+    if cursor[1] == 1 and cursor[2] == 0 and saved[1] > 0 and saved[1] <= vim.api.nvim_buf_line_count(buf) then
+      vim.api.nvim_win_set_cursor(0, saved)
+    end
+  end,
 })
 
 -- Save modified files when leaving Insert mode, a buffer, or Neovim focus.

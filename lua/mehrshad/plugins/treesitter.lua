@@ -1,5 +1,5 @@
 -- Syntax highlighting / indentation via Tree-sitter.
--- Parsers are compiled locally: needs `tree-sitter` CLI (npm i -g tree-sitter-cli) + gcc.
+-- Parsers are compiled locally with the Tree-sitter CLI and a C compiler.
 local parsers = {
   "angular", "typescript", "javascript", "tsx", "html", "css", "scss",
   "json", "yaml", "lua", "vim", "vimdoc", "query",

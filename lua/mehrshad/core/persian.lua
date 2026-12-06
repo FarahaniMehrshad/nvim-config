@@ -52,7 +52,8 @@ end
 
 -- 'langmap' handles built-in motions. Mappings need a localized LHS to be found.
 local function sync_mappings(buffer)
-  for _, mode in ipairs({ "n", "x", "o" }) do
+  local modes = buffer and { "n", "x", "o" } or { "n", "x", "o", "i", "c" }
+  for _, mode in ipairs(modes) do
     local mappings = buffer and vim.api.nvim_buf_get_keymap(buffer, mode) or vim.api.nvim_get_keymap(mode)
     local originals = {}
     local aliases = {}
@@ -64,18 +65,34 @@ local function sync_mappings(buffer)
       end
     end
 
-    for lhs, mapping in pairs(originals) do
-      if not vim.startswith(lhs, "<Plug>") and not vim.startswith(lhs, "<SNR>") then
-        local alias = localize_lhs(lhs)
-        if alias ~= lhs and not originals[alias] then
-          local desc = alias_prefix .. lhs
-          if aliases[alias] ~= desc then
-            vim.keymap.set(mode, alias, lhs, {
-              buffer = buffer, desc = desc, remap = true,
-              nowait = mapping.nowait == 1, silent = mapping.silent == 1,
-            })
-          end
-          aliases[alias] = nil
+    local function sync_alias(lhs, alias)
+      if alias == lhs or originals[alias] then return end
+      local desc = alias_prefix .. lhs
+      if aliases[alias] ~= desc then
+        local mapping = originals[lhs]
+        vim.keymap.set(mode, alias, lhs, {
+          buffer = buffer, desc = desc, remap = true,
+          nowait = mapping ~= nil and mapping.nowait == 1,
+          silent = mapping ~= nil and mapping.silent == 1,
+        })
+      end
+      aliases[alias] = nil
+    end
+
+    if mode ~= "i" and mode ~= "c" then
+      for lhs in pairs(originals) do
+        if not vim.startswith(lhs, "<Plug>") and not vim.startswith(lhs, "<SNR>") then
+          sync_alias(lhs, localize_lhs(lhs))
+        end
+      end
+    end
+
+    if not buffer then
+      -- Extended terminal input can report Ctrl with the active layout's letter.
+      -- Forward the chord to Neovim so built-in commands and existing mappings work.
+      for key, character in pairs(keys_by_latin) do
+        if key:match("^[a-z]$") then
+          sync_alias("<C-" .. key:upper() .. ">", "<C-" .. character .. ">")
         end
       end
     end
@@ -116,7 +133,7 @@ vim.api.nvim_create_autocmd("User", {
     sync_mappings(vim.api.nvim_get_current_buf())
   end),
 })
-vim.api.nvim_create_autocmd({ "BufWinEnter", "LspAttach" }, {
+vim.api.nvim_create_autocmd({ "BufWinEnter" }, {
   group = mappings_group,
   callback = vim.schedule_wrap(function(event)
     if vim.api.nvim_buf_is_loaded(event.buf) then sync_mappings(event.buf) end
@@ -126,6 +143,8 @@ vim.api.nvim_create_autocmd({ "BufWinEnter", "LspAttach" }, {
 set_layout(vim.g.persian_keyboard_layout or "standard")
 vim.api.nvim_create_user_command("PersianLayout", function(command)
   set_layout(command.args)
+  vim.g.persian_keyboard_layout = command.args
+  vim.api.nvim_exec_autocmds("User", { pattern = "PersianLayoutChanged" })
 end, { nargs = 1, complete = function() return { "standard", "legacy" } end })
 
 -- Translate the first Ex command name while preserving searches and command arguments.

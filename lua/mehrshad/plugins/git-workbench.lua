@@ -1,9 +1,10 @@
-local development_dir = "E:/codes/git-workbench.nvim"
 local bundled_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "vendor", "git-workbench.nvim")
-local development_entry = vim.fs.joinpath(development_dir, "lua", "git_workbench", "init.lua")
+local development_dir = vim.env.NVIM_GIT_WORKBENCH_DEV
+local use_development = development_dir and development_dir ~= ""
+  and vim.uv.fs_stat(vim.fs.joinpath(development_dir, "lua", "git_workbench", "init.lua"))
 
 return {
-  dir = vim.uv.fs_stat(development_entry) and development_dir or bundled_dir,
+  dir = use_development and development_dir or bundled_dir,
   cmd = "GitWorkbench",
   keys = {
     { "<leader>ww", "<cmd>GitWorkbench<CR>", desc = "Open Changes panel" },

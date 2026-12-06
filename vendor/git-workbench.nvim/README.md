@@ -31,6 +31,7 @@ For a native Neovim package, place the directory in any `pack/*/start` directory
 | `?` | Show all actions |
 | `Enter` | Open the file diff or expand a group |
 | `o` | Open the source file |
+| `Ctrl-K` | Show the full file path |
 | `Space` | Include or exclude a selection |
 | `Delete` | Delete unversioned files after confirmation |
 | `n` / `e` / `d` | Create, edit, or delete a changelist |

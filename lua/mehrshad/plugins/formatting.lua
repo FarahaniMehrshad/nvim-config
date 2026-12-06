@@ -3,6 +3,12 @@
 -- Not on save: your project has no prettier config, so auto-format would churn diffs.
 return {
   {
+    "mason-org/mason.nvim",
+    cmd = "Mason",
+    opts = { ui = { border = "rounded" } },
+  },
+
+  {
     "stevearc/conform.nvim",
     event = { "BufReadPre", "BufNewFile" },
     dependencies = { "WhoIsSethDaniel/mason-tool-installer.nvim" },
