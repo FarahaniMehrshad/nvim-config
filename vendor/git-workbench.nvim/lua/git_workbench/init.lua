@@ -46,8 +46,15 @@ local function confirm(label, callback)
 end
 
 local refresh
-local function run(session, work, done, refreshing)
-  if session.busy then notice('A Git operation is already running.', vim.log.levels.WARN) return end
+local function run(session, work, done, refreshing, wait_for_refresh)
+  if session.busy then
+    if wait_for_refresh and session.refreshing and not session.after_refresh then
+      session.after_refresh = function() run(session, work, done) end
+    else
+      notice('A Git operation is already running.', vim.log.levels.WARN)
+    end
+    return
+  end
   session.busy, session.refreshing = true, refreshing
   git.task(work, function(ok, result)
     session.busy, session.refreshing = false, nil
@@ -55,6 +62,11 @@ local function run(session, work, done, refreshing)
       if done then safe(done)(result) end
     else
       report(result)
+    end
+    if session.after_refresh and not session.busy then
+      local resume = session.after_refresh
+      session.after_refresh = nil
+      resume()
     end
     if session.pending and not session.busy then
       refresh(session)
@@ -172,16 +184,18 @@ local function create_list(session, selected)
   end)
 end
 
-local function move(session, rows)
-  local selected = atoms(rows)
+local function move(session, selected)
   if #selected == 0 then return end
   local reviewed = session.snap
-  local targets = vim.list_extend(vim.deepcopy(session.data.lists), { { name = 'New changelist…' } })
-  select(targets, 'Move changes to', function(list) return list.name end, function(list)
+  local targets = vim.deepcopy(session.data.lists)
+  local labels = vim.tbl_map(function(list) return view.display(list.name) end, targets)
+  labels[#labels + 1] = 'Create a changelist'
+  view.pick(labels, ' Move changes to changelist ', function(index)
     if reviewed ~= session.snap then error('Changes were refreshed. Select the changes again.', 0) end
-    if not list.id then create_list(session, selected) return end
-    mutate(session, function() for _, atom in ipairs(selected) do atom.list = list.id end end)
-  end)
+    local target = targets[index]
+    if not target then create_list(session, selected) return end
+    mutate(session, function() for _, atom in ipairs(selected) do atom.list = target.id end end)
+  end, { numbered = true })
 end
 
 local function edit_source(session, row)
@@ -287,13 +301,13 @@ local function show_diff(session, row)
   details.file, details.list, details.external = row.file, row.group, false
   view.rows(details, panel.diff_rows(details.file, details.list))
   view.bind_multiple(details, '<Space>', function(rows) toggle(session, rows) end, 'Include or exclude changes')
-  view.bind_multiple(details, 'm', function(rows) move(session, rows) end, 'Move changes to a changelist')
+  view.bind_multiple(details, 'm', function(rows) move(session, atoms(rows)) end, 'Move changes at the cursor')
   view.map(details, 'n', '<CR>', function()
     local target = view.row(details)
     edit_source(session, target and target.file and target or { file = details.file })
   end, 'Open source at the selected line')
-  view.map(details, 'n', 'c', function() actions.commit(session) end, 'Commit selected changes')
-  view.map(details, 'n', 'C', function() actions['commit-push'](session) end, 'Commit and push selected changes')
+  view.map(details, 'n', 'c', function() actions.commit(session) end, 'Git Workbench commit')
+  view.map(details, 'n', 'C', function() actions['commit-push'](session) end, 'Git Workbench commit-push')
 end
 
 local function stage_rows(session, rows, unstage)
@@ -319,21 +333,27 @@ local function unversioned_file_stat(path)
   end
 end
 
-local function delete_unversioned(session, rows, use_checked)
+local function checked_unversioned(files)
+  return vim.tbl_filter(function(file)
+    return file.untracked and vim.iter(file.atoms or {}):any(function(atom) return atom.checked end)
+  end, files)
+end
+
+local function unversioned_rows(rows, include_checked_group)
   local files = {}
   for _, row in ipairs(rows) do
     if row.group == state.unversioned then
       if row.file and row.file.untracked then
         files[#files + 1] = row.file
-      elseif row.kind == 'group' and use_checked then
-        for _, file in ipairs(row.files) do
-          if file.untracked and vim.iter(file.atoms or {}):any(function(atom) return atom.checked end) then
-            files[#files + 1] = file
-          end
-        end
+      elseif row.kind == 'group' and include_checked_group then
+        vim.list_extend(files, checked_unversioned(row.files))
       end
     end
   end
+  return files
+end
+
+local function delete_unversioned(session, files)
   if #files == 0 then
     notice('Select unversioned file rows or check files under Unversioned Files.', vim.log.levels.WARN)
     return
@@ -348,7 +368,8 @@ local function delete_unversioned(session, rows, use_checked)
     names[#names + 1] = name
   end
 
-  confirm('Permanently delete these unversioned files?\n' .. table.concat(names, '\n'), function()
+  view.pick({ 'Cancel', 'Confirm deletion' }, ' Delete untracked files ', function(index)
+    if index ~= 2 then return end
     run(session, function()
       local status = snapshot.status(session.repo)
       for _, target in ipairs(targets) do
@@ -372,8 +393,8 @@ local function delete_unversioned(session, rows, use_checked)
     end, function(failures)
       refresh(session)
       if #failures > 0 then report(table.concat(failures, '\n')) end
-    end)
-  end)
+    end, false, true)
+  end, { numbered = true, details = vim.list_extend({ 'Permanently delete these files from disk:' }, names) })
 end
 
 local function refresh_later(session)
@@ -448,14 +469,14 @@ local function open_panel(session)
     })
   end, 'Show full file path')
   view.bind_multiple(changes, '<Space>', function(rows) toggle(session, rows) end, 'Include or exclude changes')
-  view.bind_multiple(changes, 'm', function(rows) move(session, rows) end, 'Move changes')
+  view.bind_multiple(changes, 'm', function(rows) move(session, atoms(rows)) end, 'Move changes at the cursor')
   view.bind_multiple(changes, 's', function(rows) stage_rows(session, rows, false) end, 'Stage paths')
   view.bind_multiple(changes, 'u', function(rows) stage_rows(session, rows, true) end, 'Unstage paths')
   view.map(changes, 'x', '<Del>', function()
-    delete_unversioned(session, view.selected(changes, true))
+    delete_unversioned(session, unversioned_rows(view.selected(changes, true)))
   end, 'Delete selected unversioned files')
   for key, name in pairs({ r = 'refresh', n = 'new-list', a = 'active-list', A = 'select-active', e = 'rename-list',
-    d = 'delete-list', ['<Del>'] = 'delete-unversioned', c = 'commit', C = 'commit-push', t = 'staging', p = 'push', ['?'] = 'actions' }) do
+    d = 'delete-list', ['<Del>'] = 'delete-unversioned', c = 'commit', C = 'commit-push', t = 'staging', p = 'push' }) do
     view.map(changes, 'n', key, function() actions[name](session) end, 'Git Workbench ' .. name)
   end
   panel.render(session)
@@ -632,9 +653,16 @@ push_view = function(session, target)
   run(session, function()
     target = target or push.target(session.repo)
     if not target.remote or not target.branch then return end
-    return push.preview(session.repo, target)
+    local ok, preview = pcall(push.preview, session.repo, target)
+    if ok then return preview end
+    if not target.through and target.source:match('^refs/heads/')
+      and tostring(preview):find('terminal prompts disabled', 1, true) then
+      return { terminal_required = true }
+    end
+    error(preview, 0)
   end, function(preview)
     if not preview then edit_target(session, target) return end
+    if preview.terminal_required then actions['push-terminal'](session, target); return end
     local pane = view.open(session, 'push', 'right', session.anchor)
     local rows = {
       { text = ('Push to %s/%s'):format(target.remote, target.branch), hl = 'Title' },
@@ -702,6 +730,16 @@ end
 actions.refresh = refresh
 actions.changes = function(session) open_panel(session); refresh(session) end
 actions['new-list'] = function(session) create_list(session) end
+actions['move-checked'] = function(session)
+  local selected = {}
+  for _, file in ipairs(session.snap and session.snap.files or {}) do
+    for _, atom in ipairs(file.atoms or {}) do
+      if atom.checked then selected[#selected + 1] = atom end
+    end
+  end
+  if #selected == 0 then error('Check the changes you want to move with Space.', 0) end
+  move(session, selected)
+end
 local function session_context(session)
   local active = vim.api.nvim_win_is_valid(session.anchor) and vim.api.nvim_win_get_buf(session.anchor) or 0
   local buffers = {}
@@ -797,7 +835,10 @@ actions['delete-unversioned'] = function(session)
     notice('Select files in the Unversioned Files section of the Changes panel.', vim.log.levels.WARN)
     return
   end
-  delete_unversioned(session, view.selected(changes, false), true)
+  delete_unversioned(session, unversioned_rows(view.selected(changes, false), true))
+end
+actions['delete-checked-unversioned'] = function(session)
+  delete_unversioned(session, checked_unversioned(session.snap and session.snap.files or {}))
 end
 actions.staging = function(session)
   mutate(session, function() session.data.mode = session.data.mode == 'changes' and 'staging' or 'changes' end)
@@ -871,8 +912,54 @@ actions.hunk = function(session)
   end
   notice('There is no saved change at the cursor.')
 end
+local action_labels = {
+  ['rollback-checked'] = 'Rollback checked tracked files',
+  rollback = 'Rollback file under cursor',
+  ['delete-checked-unversioned'] = 'Delete checked untracked files',
+  ['new-list'] = 'Create changelist',
+  ['move-checked'] = 'Move checked changes to a changelist',
+  ['active-list'] = 'Set active changelist',
+  ['select-active'] = 'Check all changes in the active changelist',
+  ['rename-list'] = 'Edit changelist',
+  ['delete-list'] = 'Delete changelist',
+  ['track-context'] = 'Toggle editor context for a changelist',
+  ['delete-unversioned'] = 'Delete untracked files at the current row',
+  changes = 'Open Changes panel',
+  commit = 'Commit checked changes',
+  ['commit-push'] = 'Commit and open push preview',
+  hunk = 'Actions for the saved hunk at the cursor',
+  ignored = 'Toggle ignored files',
+  init = 'Initialize a Git repository',
+  log = 'View commit log',
+  push = 'Preview outgoing commits',
+  staging = 'Toggle staging mode',
+}
+
 actions.actions = function(session)
-  select(vim.fn.sort(vim.tbl_keys(actions)), 'Git Workbench action', nil, function(action) actions[action](session) end)
+  local names = { 'rollback-checked', 'rollback', 'delete-checked-unversioned', 'new-list', 'move-checked' }
+  for _, name in ipairs(vim.fn.sort(vim.tbl_keys(actions))) do
+    if name ~= 'actions' and not vim.tbl_contains(names, name) then names[#names + 1] = name end
+  end
+
+  local labels, callbacks = {}, {}
+  for _, name in ipairs(names) do
+    labels[#labels + 1] = action_labels[name] or name:gsub('-', ' '):gsub('^%l', string.upper)
+    callbacks[#callbacks + 1] = function() actions[name](session) end
+  end
+
+  if vim.b.git_workbench == session.id then
+    local bindings = vim.api.nvim_buf_get_keymap(0, 'n')
+    table.sort(bindings, function(a, b) return a.lhs < b.lhs end)
+    for _, binding in ipairs(bindings) do
+      local command = binding.desc and binding.desc:match('^Git Workbench (.+)$')
+      if binding.desc and binding.callback and not actions[command] then
+        labels[#labels + 1] = ('%s [%s]'):format(binding.desc, binding.lhs)
+        callbacks[#callbacks + 1] = binding.callback
+      end
+    end
+  end
+
+  view.pick(labels, ' Git Workbench actions ', safe(function(index) callbacks[index]() end))
 end
 
 local function start_dir()
@@ -917,6 +1004,7 @@ end
 function M.setup(options)
   config = vim.tbl_extend('force', vim.deepcopy(defaults), options or {})
   git.executable = config.git or 'git'
+  push.hooks = config.push_hooks
 end
 
 function M.install()

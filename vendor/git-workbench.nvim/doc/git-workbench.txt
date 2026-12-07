@@ -12,6 +12,20 @@ Neovim 0.11 or later and Git 2.41 or later. Hosted review uses `gh` or
         Open the Changes panel for the current Git worktree. Complete the
         optional action with <Tab>, or use `:GitWorkbench actions`.
 
+Press ? in a Git Workbench view to open the action menu. Use j, k, or
+the arrow keys to highlight an action. Press <CR> to select it or <Esc>
+to close the menu. The menu lists Workbench commands and shortcuts for
+the current view.
+
+For rollback or deletion, review the file list and enter 2 to confirm.
+Rollback discards staged and unstaged changes. Fully check each tracked
+file before using checked rollback. Confirming deletion permanently
+removes the listed untracked files from disk.
+
+Use <Space> to check files, hunks, or lines before choosing Move checked
+changes to a changelist. Enter the number of an existing changelist or
+choose Create a changelist to move the checked changes to a new list.
+
 Changes panel ~
 
     <CR>      Expand a changelist or open a file diff

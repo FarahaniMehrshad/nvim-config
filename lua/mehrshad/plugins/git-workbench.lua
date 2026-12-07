@@ -9,6 +9,7 @@ return {
   keys = {
     { "<leader>ww", "<cmd>GitWorkbench<CR>", desc = "Open Changes panel" },
     { "<leader>wa", "<cmd>GitWorkbench actions<CR>", desc = "All Git Workbench actions" },
+    { "<F8>", "<cmd>GitWorkbench actions<CR>", desc = "Git Workbench actions" },
     { "<leader>wb", "<cmd>GitWorkbench branches<CR>", desc = "Branches and tags" },
     { "<leader>wc", "<cmd>GitWorkbench commit<CR>", desc = "Commit selected changes" },
     { "<leader>wl", "<cmd>GitWorkbench log<CR>", desc = "Commit log" },
@@ -19,6 +20,7 @@ return {
   main = "git_workbench",
   opts = {
     gutter = false,
+    push_hooks = false,
     width = function() return math.max(1, math.min(38, math.floor(vim.o.columns / 5))) end,
   },
 }

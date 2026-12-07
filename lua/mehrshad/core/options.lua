@@ -15,6 +15,30 @@ opt.smartcase = true
 
 opt.cursorline = true
 
+-- Neovim uses the Replace cursor shape when a floating window covers the editing cursor.
+opt.guicursor:append("n-o-r:block-blinkon0")
+local cursor_group = vim.api.nvim_create_augroup("MehrshadCursorShape", { clear = true })
+vim.api.nvim_create_autocmd("ModeChanged", {
+  group = cursor_group,
+  pattern = { "*:R*", "R*:*" },
+  callback = function()
+    if vim.v.event.new_mode:sub(1, 1) == "R" then
+      opt.guicursor:append("r:hor20")
+    else
+      opt.guicursor:remove("r:hor20")
+    end
+  end,
+})
+vim.api.nvim_create_autocmd({ "FocusGained", "VimResume" }, {
+  group = cursor_group,
+  callback = function()
+    -- Re-send the current cursor styles when the terminal gets focus again.
+    vim.o.guicursor = vim.o.guicursor
+  end,
+})
+
+
+
 opt.termguicolors = true
 opt.background = "dark"
 opt.signcolumn = "yes"

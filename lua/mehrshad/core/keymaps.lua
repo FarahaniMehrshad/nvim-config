@@ -27,6 +27,10 @@ keymap.set('x', 'D', '"_d', { desc = 'Delete selection without yanking' })
 keymap.set("n", "<leader>+", "<C-a>", { desc = "Increment number" })
 keymap.set("n", "<leader>-", "<C-x>", { desc = "Decrement number" })
 
+keymap.set("n", "<leader>mm", function()
+  require("mehrshad.core.line_marks").toggle()
+end, { desc = "Toggle mark on current line" })
+
 -- window management
 keymap.set("n", "<leader>sv", "<C-w>v", { desc = "Split window vertically" })
 keymap.set("n", "<leader>sh", "<C-w>s", { desc = "Split window horizontally" })

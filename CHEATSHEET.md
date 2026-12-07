@@ -73,10 +73,23 @@
 | `Space fn` | Search file contents in the nearest `node_modules` directory |
 | `Space fc` | Search word under cursor |
 | `Space fb` | Open buffers |
+| `Page Up` | Previous file tab (Normal mode) |
+| `Page Down` | Next file tab (Normal mode) |
 | `Space fr` | Recent files |
 | `Space fh` | Help tags |
 
 **Inside Telescope:** `Ctrl+j` / `Ctrl+k` move down / up, `Enter` open, `Ctrl+v` / `Ctrl+x` open in split, `Esc` close.
+
+---
+
+## Line Marks
+
+| Key | Action |
+|---|---|
+| `Space m m` | Add or remove a mark on the current line |
+| `Space m l` | List this file’s marks in Telescope. Press `Enter` to jump |
+
+Use `ma` to set mark `a` yourself, or `'a` to jump directly to it.
 
 ---
 

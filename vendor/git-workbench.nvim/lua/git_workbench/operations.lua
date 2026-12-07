@@ -1,5 +1,8 @@
+local checkout = require('git_workbench.checkout')
 local fs = require('git_workbench.fs')
 local git = require('git_workbench.git')
+local push = require('git_workbench.push')
+local snapshot = require('git_workbench.snapshot')
 local view = require('git_workbench.view')
 local M = {}
 
@@ -19,23 +22,96 @@ local function command(ctx, session, args, done, done_on_error)
   end)
 end
 
-local function terminal(ctx, session, args)
+local function rollback(ctx, session, files)
+  local reviewed = session.snap
+  local names, paths = {}, {}
+  for _, file in ipairs(files) do
+    local name = view.display(file.path)
+    if file.old_path then
+      name = view.display(file.old_path) .. ' -> ' .. name
+      paths[file.old_path] = true
+    end
+    names[#names + 1], paths[file.path] = name, true
+  end
+
+  view.pick({ 'Cancel', 'Confirm rollback' }, ' Rollback tracked files ', function(index)
+    if index ~= 2 then return end
+    ctx.run(session, function()
+      local current = snapshot.read(session.repo, { previous = reviewed, max_diff_bytes = reviewed.max_diff_bytes })
+      if not vim.deep_equal(current.head, reviewed.head) then
+        error('HEAD changed. Refresh and review the files before rolling back.', 0)
+      end
+      for path in pairs(paths) do
+        local buf = vim.fn.bufnr(fs.join(session.repo.root, path))
+        if buf ~= -1 and vim.bo[buf].modified then
+          error('Save or discard unsaved buffer changes before rolling back: ' .. view.display(path), 0)
+        end
+        if not git.same(current.work[path], reviewed.work[path])
+          or not git.same(current.staged[path], reviewed.staged[path])
+          or not vim.deep_equal(current.conflicts[path], reviewed.conflicts[path]) then
+          error('File changed. Refresh and review it before rolling back: ' .. view.display(path), 0)
+        end
+      end
+      git.run(session.repo, { 'restore', '--source=HEAD', '--staged', '--worktree',
+        '--pathspec-from-file=-', '--pathspec-file-nul' }, { stdin = table.concat(vim.tbl_keys(paths), '\0') .. '\0' })
+    end, function()
+      for path in pairs(paths) do
+        local buf = vim.fn.bufnr(fs.join(session.repo.root, path))
+        if buf ~= -1 and vim.api.nvim_buf_is_loaded(buf) then
+          vim.cmd.checktime({ args = { tostring(buf) } })
+        end
+      end
+      ctx.refresh(session)
+    end, false, true)
+  end, { numbered = true, details = vim.list_extend({ 'Discard staged and unstaged edits in:' }, names) })
+end
+
+local function terminal(ctx, session, args, env)
   if session.busy then error('A Git operation is already running.', 0) end
-  vim.cmd.botright('new')
+  vim.cmd('botright new')
+  local buf = vim.api.nvim_get_current_buf()
+  vim.bo[buf].bufhidden = 'hide'
+  local function close_terminal()
+    vim.cmd.stopinsert()
+    if vim.fn.winnr('$') == 1 then
+      vim.cmd('hide enew')
+    else
+      vim.api.nvim_win_hide(0)
+    end
+    if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].bufhidden == 'wipe' and #vim.fn.win_findbuf(buf) == 0 then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+  local close_map = { buffer = buf, desc = 'Close Git Workbench terminal' }
   local argv = { git.executable, '--literal-pathspecs' }
   vim.list_extend(argv, args)
   session.busy = true
-  local job = vim.fn.jobstart(argv, { cwd = session.repo.root, term = true, on_exit = function()
+  local job = vim.fn.jobstart(argv, { cwd = session.repo.root, term = true, env = env, on_exit = function()
     vim.schedule(function()
       session.busy = false
+      if vim.api.nvim_buf_is_valid(buf) then
+        if #vim.fn.win_findbuf(buf) == 0 then
+          vim.api.nvim_buf_delete(buf, { force = true })
+        else
+          vim.bo[buf].bufhidden = 'wipe'
+          vim.keymap.set('t', 'q', close_terminal, close_map)
+          if vim.api.nvim_get_current_buf() == buf then vim.cmd.stopinsert() end
+        end
+      end
       if session.snap then ctx.refresh(session) end
     end)
   end })
-  if job < 1 then session.busy = false; error('Could not start Git in the terminal.', 0) end
+  if job < 1 then
+    session.busy = false
+    vim.api.nvim_buf_delete(buf, { force = true })
+    error('Could not start Git in the terminal.', 0)
+  end
+  vim.bo[buf].buflisted = false
+  vim.keymap.set('n', 'q', close_terminal, close_map)
   vim.cmd.startinsert()
 end
 
-local function choose_ref(ctx, session, prompt, callback)
+local function choose_ref(ctx, session, prompt, callback, extra)
   ctx.run(session, function()
     local refs = git.run(session.repo, { 'for-each-ref', '--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(upstream:short)',
       'refs/heads', 'refs/remotes', 'refs/tags' })
@@ -48,32 +124,101 @@ local function choose_ref(ctx, session, prompt, callback)
     end
     return items
   end, function(items)
-    ctx.select(items, prompt, function(item)
-      return (item.current and '* ' or '') .. item.name .. (item.upstream ~= '' and (' → ' .. item.upstream) or '')
-    end, callback)
-  end)
+    local function format(item)
+      if item.action then return item.action end
+      local kind = item.ref:match('^refs/heads/') and 'Local'
+        or (item.ref:match('^refs/remotes/') and 'Remote' or 'Tag')
+      return ('%s%s  [%s]'):format(item.current and '* ' or '', item.name, kind)
+        .. (item.upstream ~= '' and (' -> ' .. item.upstream) or '')
+    end
+
+    vim.list_extend(items, extra or {})
+    local ok, pickers = pcall(require, 'telescope.pickers')
+    if not ok then ctx.select(items, prompt, format, callback); return end
+    local finders, sorters = require('telescope.finders'), require('telescope.sorters')
+    local actions, state = require('telescope.actions'), require('telescope.actions.state')
+    pickers.new({ file_ignore_patterns = {} }, {
+      prompt_title = prompt,
+      finder = finders.new_table({
+        results = items,
+        entry_maker = function(item)
+          local label = format(item)
+          return { value = item, display = label, ordinal = label }
+        end,
+      }),
+      sorter = sorters.get_generic_fuzzy_sorter(),
+      attach_mappings = function(prompt_buf)
+        actions.select_default:replace(function()
+          local selected = state.get_selected_entry()
+          actions.close(prompt_buf)
+          if selected then vim.schedule(function() callback(selected.value) end) end
+        end)
+        return true
+      end,
+    }):find()
+  end, false, true)
+end
+
+local function checkout_ref(ctx, session, ref, done)
+  local repo = session.repo
+  local options = { 'switch', '--no-overwrite-ignore' }
+  local local_name = ref.ref:match('^refs/heads/(.+)$')
+  if local_name then
+    options[#options + 1] = '--no-guess'
+  elseif ref.ref:match('^refs/remotes/') then
+    options[#options + 1] = '--track'
+  else
+    options[#options + 1] = '--detach'
+  end
+  vim.list_extend(options, { '--', local_name or ref.ref })
+
+  local function finish(outcome)
+    vim.cmd.checktime()
+    if done then done(outcome.head.ref) end
+    if outcome.result.code ~= 0 then
+      ctx.notice(git.error(outcome.result), vim.log.levels.ERROR)
+    else
+      ctx.notice('Checked out ' .. ref.name)
+    end
+    if outcome.warning then ctx.notice(outcome.warning, vim.log.levels.WARN) end
+    ctx.refresh(session, outcome.conflicts and function() ctx.resolve(session) end or nil)
+  end
+
+  ctx.run(session, function() return checkout.switch(repo, options) end, function(outcome)
+    if not outcome.blocked then finish(outcome); return end
+    local details = vim.split(git.error(outcome.result), '\n', { trimempty = true })
+    view.pick({ 'Cancel', 'Smart Checkout', 'Force Checkout' }, ' Checkout ' .. ref.name .. ' ', function(index)
+      if index == 1 then return end
+      local function run_checkout()
+        ctx.run(session, function()
+          local current = checkout.switch(repo, options, outcome.head)
+          if not current.blocked then return current end
+          if index == 2 then return checkout.smart(repo, options, current.head, ref.name) end
+          if git.error(current.result) ~= git.error(outcome.result) then
+            error('The files blocking checkout changed. Try the checkout again.', 0)
+          end
+          local force = vim.list_extend({ 'switch', '--discard-changes' }, vim.list_slice(options, 2))
+          return checkout.switch(repo, force, current.head)
+        end, finish, false, true)
+      end
+      if index == 3 then
+        ctx.confirm('Discard local changes and check out ' .. ref.name .. '?', run_checkout)
+      else
+        run_checkout()
+      end
+    end, { numbered = true, details = details })
+  end, false, true)
 end
 
 local function git_transition(ctx, session, ref, action, done)
-  local command_name = action:lower()
-  if action == 'Switch' then
-    local options = { 'switch' }
-    local local_name = ref.ref:match('^refs/heads/(.+)$')
-    if local_name then
-      options[#options + 1] = '--no-guess'
-    elseif ref.ref:match('^refs/remotes/') then
-      options[#options + 1] = '--track'
-    elseif ref.ref:match('^refs/tags/') then
-      options[#options + 1] = '--detach'
-    end
-    vim.list_extend(options, { '--', local_name or ref.name })
-    command(ctx, session, options, done, true)
+  if action == 'Switch' or action == 'Checkout' then
+    checkout_ref(ctx, session, ref, done)
   elseif action == 'Merge' or action == 'Rebase' then
     ctx.confirm(action .. ' against ' .. ref.name .. '?', function()
       command(ctx, session, action == 'Merge' and { 'merge', '--no-edit', '--', ref.ref } or { 'rebase', '--', ref.ref })
     end)
   else
-    command(ctx, session, { command_name, ref.ref })
+    command(ctx, session, { action:lower(), ref.ref })
   end
 end
 
@@ -127,70 +272,60 @@ local function recent_branches(ctx, session)
     local function update_current_branch(ref)
       for _, item in ipairs(items) do item.current = item.ref == ref end
       if vim.api.nvim_buf_is_valid(pane.buf) then render() end
-      if session.snap then ctx.refresh(session) end
-      vim.cmd.checktime()
     end
     view.map(pane, 'n', '<CR>', function()
       local row = view.row(pane)
       if not row or not row.branch then return end
-      git_transition(ctx, session, row.branch, 'Switch', function(result)
-        if result.code == 0 then
-          update_current_branch(row.branch.ref)
-        else
-          -- A post-checkout hook can fail after HEAD has changed.
-          ctx.run(session, function() return git.head(session.repo).ref end, update_current_branch)
-        end
-      end)
+      git_transition(ctx, session, row.branch, 'Switch', update_current_branch)
     end, 'Switch to selected local branch')
     render()
   end)
 end
 
 local function branches(ctx, session)
-  ctx.select({ 'Browse refs', 'Create branch', 'Create tag', 'Compare refs' }, 'Branches and tags', nil, function(choice)
-    if choice == 'Create branch' or choice == 'Create tag' then
-      ctx.input(choice .. ' name', nil, function(name)
+  choose_ref(ctx, session, 'Branches and tags', function(ref)
+    if ref.action == 'Create branch' or ref.action == 'Create tag' then
+      ctx.input(ref.action .. ' name', nil, function(name)
         ctx.input('Start point', 'HEAD', function(start)
-          local verb = choice == 'Create branch' and 'branch' or 'tag'
+          local verb = ref.action == 'Create branch' and 'branch' or 'tag'
           command(ctx, session, { verb, '--', name, start })
         end)
       end)
       return
-    end
-    choose_ref(ctx, session, 'Choose a ref', function(ref)
-      if choice == 'Compare refs' then
+    elseif ref.action == 'Compare refs' then
+      choose_ref(ctx, session, 'Choose a ref', function(first)
         choose_ref(ctx, session, 'Compare with', function(other)
-          ctx.run(session, function() return git.run(session.repo, { 'diff', '--no-color', ref.ref, other.ref, '--' }) end,
+          ctx.run(session, function() return git.run(session.repo, { 'diff', '--no-color', first.ref, other.ref, '--' }) end,
             function(text) ctx.content(session, 'ref-comparison', text, 'diff') end)
         end)
-        return
-      end
-      local options = { 'Switch', 'Merge', 'Rebase', 'Compare with HEAD' }
-      if ref.ref:match('^refs/heads/') then vim.list_extend(options, { 'Rename', 'Delete', 'Set upstream', 'Push' }) end
-      if ref.ref:match('^refs/tags/') then options[#options + 1] = 'Delete tag' end
-      ctx.select(options, ref.name, nil, function(action)
-        if action == 'Push' then
-          ctx.run(session, function() return require('git_workbench.push').target(session.repo, ref.ref) end,
-            function(target) ctx.push(session, target) end)
-        elseif action == 'Compare with HEAD' then
-          ctx.run(session, function() return git.run(session.repo, { 'diff', '--no-color', ref.ref, 'HEAD', '--' }) end,
-            function(text) ctx.content(session, 'ref-comparison', text, 'diff') end)
-        elseif action == 'Rename' then
-          ctx.input('New branch name', ref.name, function(name) command(ctx, session, { 'branch', '-m', '--', ref.name, name }) end)
-        elseif action == 'Delete' or action == 'Delete tag' then
-          ctx.confirm(action .. ' ' .. ref.name .. '?', function()
-            command(ctx, session, { action == 'Delete' and 'branch' or 'tag', '-d', '--', ref.name })
-          end)
-        elseif action == 'Set upstream' then
-          choose_ref(ctx, session, 'New upstream', function(other)
-            command(ctx, session, { 'branch', '--set-upstream-to=' .. other.name, '--', ref.name })
-          end)
-        else
-          git_transition(ctx, session, ref, action)
-        end
       end)
+      return
+    end
+    local options = { 'Checkout', 'Merge', 'Rebase', 'Compare with HEAD' }
+    if ref.ref:match('^refs/heads/') then vim.list_extend(options, { 'Rename', 'Delete', 'Set upstream', 'Push' }) end
+    if ref.ref:match('^refs/tags/') then options[#options + 1] = 'Delete tag' end
+    ctx.select(options, ref.name, nil, function(action)
+      if action == 'Push' then
+        ctx.run(session, function() return push.target(session.repo, ref.ref) end,
+          function(target) ctx.push(session, target) end)
+      elseif action == 'Compare with HEAD' then
+        ctx.run(session, function() return git.run(session.repo, { 'diff', '--no-color', ref.ref, 'HEAD', '--' }) end,
+          function(text) ctx.content(session, 'ref-comparison', text, 'diff') end)
+      elseif action == 'Rename' then
+        ctx.input('New branch name', ref.name, function(name) command(ctx, session, { 'branch', '-m', '--', ref.name, name }) end)
+      elseif action == 'Delete' or action == 'Delete tag' then
+        ctx.confirm(action .. ' ' .. ref.name .. '?', function()
+          command(ctx, session, { action == 'Delete' and 'branch' or 'tag', '-d', '--', ref.name })
+        end)
+      elseif action == 'Set upstream' then
+        choose_ref(ctx, session, 'New upstream', function(other)
+          command(ctx, session, { 'branch', '--set-upstream-to=' .. other.name, '--', ref.name })
+        end)
+      else
+        git_transition(ctx, session, ref, action)
+      end
     end)
-  end)
+  end, { { action = 'Create branch' }, { action = 'Create tag' }, { action = 'Compare refs' } })
 end
 
 local function remotes(ctx, session)
@@ -375,6 +510,29 @@ function M.register(actions, ctx)
       end)
     end)
   end
+  actions['push-terminal'] = function(session, target)
+    if not target then
+      ctx.run(session, function() return push.target(session.repo) end,
+        function(resolved) actions['push-terminal'](session, resolved) end)
+      return
+    end
+    local branch = target.source:match('^refs/heads/(.+)$')
+    if not branch or not target.remote or not target.branch or target.through then
+      error('Select a local source branch and a remote destination to push.', 0)
+    end
+    local prompt = ('Push %s to %s/%s in terminal?'):format(branch, target.remote, target.branch)
+    ctx.select({ 'Cancel', 'Push in terminal', 'Push in terminal and set upstream' }, prompt, nil, function(choice)
+      if choice == 'Cancel' then return end
+      local args = push.command('--no-force')
+      if target.track or choice == 'Push in terminal and set upstream' then
+        args[#args + 1] = '--set-upstream'
+      end
+      if target.tags == 'all' then args[#args + 1] = '--tags' end
+      if target.tags == 'follow' then args[#args + 1] = '--follow-tags' end
+      vim.list_extend(args, { '--', target.remote, target.source .. ':refs/heads/' .. target.branch })
+      terminal(ctx, session, args, { GIT_TERMINAL_PROMPT = '1' })
+    end)
+  end
   actions.branches = function(session) branches(ctx, session) end
   actions['recent-branches'] = function(session) recent_branches(ctx, session) end
   actions.remotes = function(session) remotes(ctx, session) end
@@ -399,6 +557,7 @@ function M.register(actions, ctx)
       end
     end)
   end
+  ctx.resolve = function(session) actions.resolve(session) end
   actions.resolve = function(session, file)
     if file then resolve_file(ctx, session, file); return end
     local files = vim.tbl_filter(function(item) return item.conflict ~= nil end, session.snap.files)
@@ -423,11 +582,25 @@ function M.register(actions, ctx)
     local row = ctx.current_row(session)
     local file = row and row.file
     if not file or file.untracked or file.problem then error('Choose a tracked changed file to roll back.', 0) end
-    ctx.confirm('Discard local changes in ' .. view.display(file.path) .. '?', function()
-      local args = { 'restore', '--source=HEAD', '--staged', '--worktree', '--', file.path }
-      if file.old_path then args[#args + 1] = file.old_path end
-      command(ctx, session, args)
-    end)
+    rollback(ctx, session, { file })
+  end
+  actions['rollback-checked'] = function(session)
+    local files = {}
+    for _, file in ipairs(session.snap.files) do
+      if not file.untracked and not file.problem then
+        local checked = 0
+        for _, atom in ipairs(file.atoms) do
+          if atom.checked then checked = checked + 1 end
+        end
+        if checked == #file.atoms and checked > 0 then
+          files[#files + 1] = file
+        elseif checked > 0 then
+          error('Fully check or uncheck this file before rolling back checked files: ' .. view.display(file.path), 0)
+        end
+      end
+    end
+    if #files == 0 then error('Check the tracked files you want to roll back in the Changes panel.', 0) end
+    rollback(ctx, session, files)
   end
   require('git_workbench.history').register(actions, ctx)
   require('git_workbench.shelf').register(actions, ctx)

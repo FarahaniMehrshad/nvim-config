@@ -17,6 +17,7 @@ function M.open(session, name, split, anchor)
     vim.b[buf].git_workbench = session.id
     view = { buf = buf, rows = {} }
     session.views[name] = view
+    M.map(view, 'n', '?', function() require('git_workbench').open('actions') end, 'Git Workbench actions')
   end
   if not view.win or not vim.api.nvim_win_is_valid(view.win) or vim.api.nvim_win_get_buf(view.win) ~= view.buf then
     anchor = anchor and vim.api.nvim_win_is_valid(anchor) and anchor or vim.api.nvim_get_current_win()
@@ -93,6 +94,72 @@ end
 function M.bind_multiple(view, key, fn, description)
   M.map(view, 'n', key, function() fn(M.selected(view, false)) end, description)
   M.map(view, 'x', key, function() fn(M.selected(view, true)) end, description)
+end
+
+function M.pick(items, title, callback, options)
+  options = options or {}
+  local origin = vim.api.nvim_get_current_win()
+  local lines = vim.deepcopy(options.details or {})
+  if #lines > 0 then lines[#lines + 1] = '' end
+  for index, item in ipairs(items) do
+    lines[#lines + 1] = options.numbered and ('%2d. %s'):format(index, item) or item
+  end
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  local width = math.max(1, math.min(88, vim.o.columns - 4))
+  local height = math.max(1, math.min(#lines, vim.o.lines - 6, 24))
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor', style = 'minimal', border = 'rounded', title = title,
+    width = width, height = height, row = math.floor((vim.o.lines - height - 2) / 2),
+    col = math.floor((vim.o.columns - width - 2) / 2),
+  })
+  vim.wo[win].wrap = false
+  vim.wo[win].cursorline = true
+
+  local function close(index)
+    vim.api.nvim_win_close(win, false)
+    if not vim.api.nvim_win_is_valid(origin) then return end
+    vim.api.nvim_set_current_win(origin)
+    if index then callback(index) end
+  end
+
+  local picker = { buf = buf }
+  for _, key in ipairs({ '<Esc>', 'q' }) do
+    M.map(picker, 'n', key, function() close() end, 'Cancel')
+  end
+  if not options.numbered then
+    vim.api.nvim_win_set_config(win, { footer = ' j/k or arrows to move    Enter to select    Esc to cancel ' })
+    M.map(picker, 'n', '<CR>', function() close(vim.api.nvim_win_get_cursor(win)[1]) end, 'Select highlighted action')
+    return
+  end
+
+  local number = ''
+  local function update_footer(invalid)
+    local text = invalid and 'Enter a listed number' or ('Number: %s   Enter: select   Esc: cancel'):format(number)
+    vim.api.nvim_win_set_config(win, { footer = ' ' .. text .. ' ' })
+  end
+
+  for digit = 0, 9 do
+    M.map(picker, 'n', tostring(digit), function()
+      if #number >= #tostring(#items) then number = '' end
+      number = number .. digit
+      local index = tonumber(number)
+      if not options.details and items[index] then vim.api.nvim_win_set_cursor(win, { index, 0 }) end
+      update_footer()
+    end, 'Enter action number')
+  end
+  M.map(picker, 'n', '<BS>', function()
+    number = number:sub(1, -2)
+    update_footer()
+  end, 'Erase last digit')
+  M.map(picker, 'n', '<CR>', function()
+    local index = tonumber(number)
+    if index and items[index] then close(index) else update_footer(true) end
+  end, 'Select action')
+  update_footer()
 end
 
 return M

@@ -65,6 +65,49 @@ local function telescope_selection_window(picker)
   local buf = api.nvim_create_buf(true, false)
   return api.nvim_open_win(buf, false, { split = "right", win = -1 })
 end
+local function guard_nvim_tree_watchers(tree)
+  if vim.fn.has("win32") == 0 or not vim.version.lt(vim.uv.version_string(), "1.53.0") then
+    return
+  end
+
+  -- Windows libuv before 1.53 can repeatedly report events after a watched folder is removed.
+  local ok, watch = pcall(require, "nvim-tree.explorer.watch")
+  if not ok or type(watch.create_watcher) ~= "function" then return end
+  local create_watcher = watch.create_watcher
+  local refresh_pending = false
+
+  watch.create_watcher = function(node)
+    local watcher = create_watcher(node)
+    if not watcher or type(watcher.callback) ~= "function" then return watcher end
+
+    local path = node.link_to or node.absolute_path
+    local original = vim.uv.fs_stat(path)
+    local on_event = watcher.callback
+    watcher.callback = function(active)
+      local current, _, code = vim.uv.fs_stat(path)
+      local gone = code == "ENOENT" or code == "ENOTDIR"
+      local replaced = current and (current.type ~= "directory"
+        or original and (current.dev ~= original.dev or current.ino ~= original.ino))
+      if not gone and not replaced then
+        on_event(active)
+        return
+      end
+
+      node:destroy_watcher()
+      if current and current.type == "directory" then
+        node.watcher = watch.create_watcher(node)
+      end
+      if refresh_pending then return end
+      refresh_pending = true
+      vim.schedule(function()
+        refresh_pending = false
+        tree.reload()
+      end)
+    end
+    return watcher
+  end
+end
+
 -- General editing / UI plugins
 return {
   -- your existing editing plugins
@@ -102,6 +145,7 @@ return {
         git = { ignore = false },
       })
       local tree = require("nvim-tree.api").tree
+      guard_nvim_tree_watchers(tree)
       local group = vim.api.nvim_create_augroup("MehrshadNvimTreeLayout", { clear = true })
       vim.api.nvim_create_autocmd({ "VimResized", "TabEnter" }, {
         group = group,
@@ -151,6 +195,7 @@ return {
       { "<leader>fc", "<cmd>Telescope grep_string<cr>", desc = "Find string under cursor" },
       { "<leader>fb", "<cmd>Telescope buffers<cr>", desc = "Find buffers" },
       { "<leader>fh", "<cmd>Telescope help_tags<cr>", desc = "Find help" },
+      { "<leader>ml", function() require("mehrshad.core.line_marks").list() end, desc = "List marks in current file" },
       { "<leader>fr", "<cmd>Telescope oldfiles<cr>", desc = "Recent files" },
       { "<leader>gc", "<cmd>Telescope git_commits<cr>", desc = "Git commits" },
       { "<leader>gfc", "<cmd>Telescope git_bcommits<cr>", desc = "Git commits (file)" },
@@ -208,6 +253,7 @@ return {
       end,
       spec = {
         { "<leader>f", group = "find" },
+        { "<leader>m", group = "marks" },
         { "<leader>g", group = "git" },
         { "<leader>w", group = "Git Workbench" },
         { "<leader>s", group = "split" },

@@ -73,12 +73,18 @@ function M.preview(repo, target)
   }
 end
 
+function M.command(...)
+  local args = { 'push', '--no-follow-tags' }
+  if M.hooks == false then args[#args + 1] = '--no-verify' end
+  return vim.list_extend(args, { ... })
+end
+
 function M.send(repo, preview, options)
   options = options or {}
   local target = preview.target
   local url = git.line(git.run(repo, { 'remote', 'get-url', '--push', '--all', '--', target.remote }))
   if url ~= preview.url then error('The remote changed. Open a new push preview.', 0) end
-  local args = { 'push', '--porcelain', '--no-follow-tags' }
+  local args = M.command('--porcelain')
   if options.force then
     for _, pattern in ipairs(options.protected or { '^main$', '^master$' }) do
       if target.branch:match(pattern) then error('Force push is disabled for ' .. target.branch .. '.', 0) end
