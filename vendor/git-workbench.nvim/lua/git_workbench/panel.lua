@@ -119,15 +119,21 @@ function M.render(session)
 end
 
 function M.diff_rows(file, list)
-  local rows = { { text = label(file), hl = 'Title' } }
+  local rows = { { text = label(file) .. '  ·  o Open source', hl = 'Title' } }
   if not file.hunks then
     if file.atoms then
       rows[#rows + 1] = { text = checkbox(file.atoms) .. ' Entire file', file = file, atoms = file.atoms, kind = 'hunk' }
     end
     if file.old_text and file.new_text and not file.old_text:find('\0', 1, true) and not file.new_text:find('\0', 1, true) then
       local unified = (vim.text and vim.text.diff or vim.diff)(file.old_text, file.new_text, { ctxlen = 3 })
+      local line
       for _, text in ipairs(vim.split(unified, '\n', { trimempty = true })) do
-        rows[#rows + 1] = { text = view.display(text), hl = text:sub(1, 1) == '+' and 'DiffAdd' or text:sub(1, 1) == '-' and 'DiffDelete' or nil }
+        local side = text:sub(1, 1)
+        local start, count = text:match('^@@ %-%d+,?%d* %+(%d+),?(%d*) @@')
+        if start then line = tonumber(start) + (count == '0' and 1 or 0) end
+        rows[#rows + 1] = { text = view.display(text), line = line,
+          hl = side == '+' and 'DiffAdd' or side == '-' and 'DiffDelete' or nil }
+        if line and (side == '+' or side == ' ') then line = line + 1 end
       end
     else
       rows[#rows + 1] = { text = 'Binary, large, or special file', hl = 'Comment' }
@@ -138,20 +144,30 @@ function M.diff_rows(file, list)
     local atoms = hunk.atoms
     local available = list and vim.tbl_filter(function(atom) return atom.list == list end, atoms) or atoms
     if #available > 0 then
+      local previous, following = file.hunks[index - 1], file.hunks[index + 1]
+      local old_before, old_count, new_count = hunk.before, hunk[2], hunk[4]
+      local new_start = diff.new_line(hunk)
+      local first_old = previous and previous.before + previous[2] + 1 or 1
+      local last_old = following and following.before or #file.old_lines
       rows[#rows + 1] = { key = tostring(index), kind = 'hunk', file = file, atoms = available, hl = 'DiffChange',
+        line = new_start,
         text = ('%s @@ -%d,%d +%d,%d @@'):format(checkbox(available), unpack(hunk, 1, 4)) }
-      for old = math.max(1, hunk.before - 2), hunk.before do
-        rows[#rows + 1] = { text = '    ' .. view.display(file.old_lines[old]:gsub('\n$', '')) }
+      for old = math.max(first_old, old_before - 2), old_before do
+        rows[#rows + 1] = { text = '    ' .. view.display(file.old_lines[old]:gsub('\n$', '')),
+          line = new_start - 1 - (old_before - old) }
       end
       for i, atom in ipairs(atoms) do
         local enabled = not list or atom.list == list
         rows[#rows + 1] = { key = index .. ':' .. i, kind = 'line', file = file,
-          atoms = enabled and { atom } or nil, line = atom.side == '+' and atom.line or math.max(1, hunk[3]),
+          atoms = enabled and { atom } or nil,
+          line = atom.side == '+' and atom.line or diff.new_line(hunk, atom.line - hunk[1]),
           text = (enabled and checkbox({ atom }) or '   ') .. ' ' .. atom.side .. view.display(atom.text:gsub('\n$', '')),
           hl = atom.side == '+' and 'DiffAdd' or 'DiffDelete' }
       end
-      for old = hunk.before + hunk[2] + 1, math.min(#file.old_lines, hunk.before + hunk[2] + 3) do
-        rows[#rows + 1] = { text = '    ' .. view.display(file.old_lines[old]:gsub('\n$', '')) }
+      local old_end = old_before + old_count
+      for old = old_end + 1, math.min(last_old, old_end + 3) do
+        rows[#rows + 1] = { text = '    ' .. view.display(file.old_lines[old]:gsub('\n$', '')),
+          line = new_start + new_count + old - old_end - 1 }
       end
     end
   end

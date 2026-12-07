@@ -22,7 +22,7 @@ For a native Neovim package, place the directory in any `pack/*/start` directory
 ## Changelists and commits
 
 1. Press `n` to create a changelist. Highlight its heading and press `a` to make it active. Newly discovered tracked edits go to the active list. New untracked files appear under **Unversioned Files**.
-2. Press `Enter` over a file to review its diff. Use `Space` to include or exclude the file, hunk, or line. Use a visual line selection to operate on several rows. Press `m` to move those edits to another list, or `A` in the panel to include the active changelist.
+2. Press `Enter` over a file to review its diff. In the diff, press `o` or `Enter` to jump to the selected line in the working file. Use `Space` to include or exclude the file, hunk, or line. Use a visual line selection to operate on several rows. Press `m` to move those edits to another list, or `A` in the panel to include the active changelist.
 3. Press `c` to open the commit message or `C` to commit and open the push preview. Write the message and press `Ctrl-S`. In the message buffer, `g?` opens the message history and options for author, sign-off, signing, and Git hooks.
 4. In the push preview, `Enter` shows a commit’s diff. Press `c` on a commit to push through it, `a` to restore the full outgoing range, or `p` to confirm the push. Use `t` to change the destination, `T` to choose tags, `u` to set upstream, or `U` to update from the destination after divergence.
 

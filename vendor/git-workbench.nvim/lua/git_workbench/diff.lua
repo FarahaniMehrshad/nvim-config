@@ -12,6 +12,28 @@ function M.lines(text)
   return lines
 end
 
+function M.new_line(hunk, offset)
+  local start, count = hunk[3], hunk[4]
+  if count == 0 then return start + 1 end
+  return start + math.min(offset or 0, count - 1)
+end
+
+function M.line_in_text(before, after, line)
+  if before == after then return line end
+  local compare = vim.text and vim.text.diff or vim.diff
+  local offset = 0
+  for _, hunk in ipairs(compare(before, after, {
+    result_type = 'indices', algorithm = 'histogram', ignore_cr_at_eol = true,
+  })) do
+    local old_start, old_count, _, new_count = unpack(hunk)
+    local first_old = old_count == 0 and old_start + 1 or old_start
+    if line < first_old then break end
+    if line < first_old + old_count then return M.new_line(hunk, line - first_old) end
+    offset = offset + new_count - old_count
+  end
+  return line + offset
+end
+
 local function regular(entry)
   return not entry or entry.mode == '100644' or entry.mode == '100755'
 end

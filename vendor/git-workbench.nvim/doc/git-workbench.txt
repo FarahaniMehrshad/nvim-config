@@ -44,9 +44,12 @@ Changes panel ~
     ?         Open action picker
     q         Close the view
 
-Use Visual mode for several rows. In staging mode, open a diff and press
-`3` to compare HEAD, the index, and the worktree. Save buffers before
-committing their edits. Use `CTRL-S` in a commit message to submit.
+Use Visual mode for several rows. In a changelist, staged, or unstaged
+file diff, press o or <CR> to open the working file at the selected line.
+Deleted lines jump to the corresponding replacement or the nearest
+surviving line. In staging mode, press `3` to compare HEAD, the index,
+and the worktree. Save buffers before committing their edits. Use
+`CTRL-S` in a commit message to submit.
 
 Press <Del> on an unversioned file or a Visual selection of file rows.
 For files checked with <Space>, press <Del> on the Unversioned Files

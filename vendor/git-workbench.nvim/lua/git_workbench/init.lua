@@ -198,14 +198,55 @@ local function move(session, selected)
   end, { numbered = true })
 end
 
-local function edit_source(session, row)
-  if not row or not row.file then return end
-  local path = fs.join(session.repo.root, row.file.path)
+local function edit_source(session, row, file)
+  file = file or (row and row.file)
+  if not file then return end
+  local path = fs.join(session.repo.root, file.path)
   if not vim.uv.fs_lstat(path) then notice('That path has been deleted.', vim.log.levels.WARN) return end
-  if vim.api.nvim_win_is_valid(session.anchor) then vim.api.nvim_set_current_win(session.anchor) end
-  vim.api.nvim_cmd({ cmd = 'edit', args = { path } }, {})
-  if row.line then
-    vim.api.nvim_win_set_cursor(0, { math.min(row.line, vim.api.nvim_buf_line_count(0)), 0 })
+
+  local tab = vim.api.nvim_get_current_tabpage()
+  local buf = vim.fn.bufadd(path)
+  local function is_editor(win)
+    if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_tabpage(win) ~= tab then return false end
+    local config = vim.api.nvim_win_get_config(win)
+    return config.relative == '' and not config.external and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == ''
+      and not vim.wo[win].previewwindow and not vim.wo[win].winfixbuf
+  end
+  local win = is_editor(session.anchor) and session.anchor or nil
+  for _, candidate in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if is_editor(candidate) then
+      if vim.api.nvim_win_get_buf(candidate) == buf then win = candidate break end
+      win = win or candidate
+    end
+  end
+  vim.bo[buf].buflisted = true
+  if win then
+    vim.api.nvim_set_current_win(win)
+    if vim.api.nvim_win_get_buf(win) ~= buf then
+      vim.api.nvim_cmd({ cmd = 'buffer', args = { tostring(buf) }, mods = { hide = true } }, {})
+    end
+  else
+    win = vim.api.nvim_open_win(buf, true, { split = 'left', win = 0 })
+  end
+
+  local line = row and row.line
+  if line then
+    local count = vim.api.nvim_buf_line_count(buf)
+    if file.new_text then
+      local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+      if vim.bo[buf].endofline then text = text .. '\n' end
+      line = diff.line_in_text(file.new_text, text, line)
+    end
+    vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(line, count)), 0 })
+    vim.cmd.normal({ args = { 'zv' }, bang = true })
+  end
+end
+
+local function bind_diff_source(session, pane)
+  for _, key in ipairs({ 'o', '<CR>' }) do
+    view.map(pane, 'n', key, function()
+      if pane.file then edit_source(session, view.row(pane), pane.file) end
+    end, 'Open source at the selected line')
   end
 end
 
@@ -256,6 +297,7 @@ local function staging_diff(session, row)
     return file
   end, function(file)
     local pane = view.open(session, 'index-diff', 'right', session.anchor)
+    pane.file = file
     local rows = panel.diff_rows(file)
     table.insert(rows, 1, { text = unstage and 'u Unstage selection  ·  3 Compare' or 's Stage selection  ·  3 Compare', hl = 'Title' })
     view.rows(pane, rows)
@@ -283,6 +325,7 @@ local function staging_diff(session, row)
     end
     view.bind_multiple(pane, unstage and 'u' or 's', apply, unstage and 'Unstage selected lines' or 'Stage selected lines')
     view.map(pane, 'n', '3', function() compare(session, original) end, 'Compare HEAD, index, and worktree')
+    bind_diff_source(session, pane)
   end)
 end
 
@@ -302,10 +345,7 @@ local function show_diff(session, row)
   view.rows(details, panel.diff_rows(details.file, details.list))
   view.bind_multiple(details, '<Space>', function(rows) toggle(session, rows) end, 'Include or exclude changes')
   view.bind_multiple(details, 'm', function(rows) move(session, atoms(rows)) end, 'Move changes at the cursor')
-  view.map(details, 'n', '<CR>', function()
-    local target = view.row(details)
-    edit_source(session, target and target.file and target or { file = details.file })
-  end, 'Open source at the selected line')
+  bind_diff_source(session, details)
   view.map(details, 'n', 'c', function() actions.commit(session) end, 'Git Workbench commit')
   view.map(details, 'n', 'C', function() actions['commit-push'](session) end, 'Git Workbench commit-push')
 end

@@ -9,6 +9,25 @@ local function journal_path(repo)
   return fs.join(repo.gitdir, 'git-workbench-transaction')
 end
 
+local function acquire_index_lock(repo, candidate)
+  local lock = repo.index .. '.lock'
+  local deadline = uv.hrtime() + 2000000000
+  while true do
+    local installed, err, code = uv.fs_link(candidate, lock)
+    if installed or code ~= 'EEXIST' then return installed, err end
+    if uv.hrtime() >= deadline then
+      return nil, 'Git index is locked at ' .. lock
+        .. '. Finish the other Git operation and retry. If Git has stopped, check for a stale lock.'
+    end
+    local thread = coroutine.running()
+    vim.defer_fn(function()
+      local ok, failure = coroutine.resume(thread)
+      if not ok then vim.notify(tostring(failure), vim.log.levels.ERROR) end
+    end, 100)
+    coroutine.yield()
+  end
+end
+
 local function discard(repo, journal)
   if fs.same_file(journal.index_file, repo.index .. '.lock') then assert(uv.fs_unlink(repo.index .. '.lock')) end
   assert(uv.fs_unlink(journal_path(repo)))
@@ -34,7 +53,15 @@ function M.recover(repo)
   if head.ref == journal.ref and head.oid == journal.new then
     if index_id == journal.before then
       local lock = repo.index .. '.lock'
-      if not fs.same_file(journal.index_file, lock) then assert(uv.fs_link(journal.index_file, lock)) end
+      if not fs.same_file(journal.index_file, lock) then
+        assert(acquire_index_lock(repo, journal.index_file))
+        local current = git.head(repo)
+        if not vim.deep_equal(current, head) or fs.fingerprint(repo.index) ~= index_id then
+          if fs.same_file(journal.index_file, lock) then assert(uv.fs_unlink(lock)) end
+          error('Git state changed while recovering an interrupted commit. Review ' .. journal_path(repo), 0)
+        end
+      end
+      if not fs.same_file(journal.index_file, lock) then error('The index lock changed during commit recovery.', 0) end
       assert(uv.fs_rename(lock, repo.index))
     elseif index_id ~= journal.after then
       error('Git index changed after an interrupted commit. Review ' .. journal_path(repo), 0)
@@ -202,7 +229,7 @@ end
 
 local function publish(repo, journal)
   local lock = repo.index .. '.lock'
-  local installed, err = uv.fs_link(journal.index_file, lock)
+  local installed, err = acquire_index_lock(repo, journal.index_file)
   if not installed then return false, err end
   local head = git.head(repo)
   if head.oid ~= journal.old or head.ref ~= journal.ref or fs.fingerprint(repo.index) ~= journal.before then
@@ -365,7 +392,7 @@ function M.stage_fragment(repo, reviewed, file, selected, unstage)
     for path, staged in pairs(reviewed.staged) do
       if path ~= file.path and not git.same(staged, final[path]) then error('Staging would overwrite ' .. vim.fn.strtrans(path), 0) end
     end
-    assert(uv.fs_link(index_file, lock))
+    assert(acquire_index_lock(repo, index_file))
     if fs.fingerprint(repo.index) ~= reviewed.index_id or not vim.deep_equal(git.head(repo), reviewed.head) then
       error('HEAD or the index changed while staging. Refresh and retry.', 0)
     end
