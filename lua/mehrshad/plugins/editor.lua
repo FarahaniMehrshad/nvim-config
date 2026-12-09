@@ -259,6 +259,7 @@ return {
         { "<leader>s", group = "split" },
         { "<leader>t", group = "tab" },
         { "<leader>c", group = "code" },
+        { "<leader>r", group = "rename / restart LSP" },
       },
     },
   },
@@ -294,6 +295,16 @@ return {
 
   -- auto-close/rename HTML tags (works in Angular templates)
   { "windwp/nvim-ts-autotag", event = { "BufReadPre", "BufNewFile" }, opts = {} },
+
+  -- gc/gcc use {/* */} inside JSX and // elsewhere in .tsx files
+  { "folke/ts-comments.nvim", event = "VeryLazy", opts = {} },
+
+  -- show CSS colors (#ffb000, rgb(), hsl()) inline as a colored square
+  {
+    "brenoprata10/nvim-highlight-colors",
+    event = { "BufReadPre", "BufNewFile" },
+    opts = { render = "virtual", virtual_symbol = "■", enable_tailwind = false },
+  },
 
   -- indentation guides
   { "lukas-reineke/indent-blankline.nvim", main = "ibl", event = { "BufReadPre", "BufNewFile" }, opts = {} },

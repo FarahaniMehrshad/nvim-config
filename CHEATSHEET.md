@@ -98,6 +98,31 @@ Use `ma` to set mark `a` yourself, or `'a` to jump directly to it.
 In an external PowerShell terminal opened in your Angular project, run `& "$env:LOCALAPPDATA\nvim\angular-start.ps1"`. It runs `npm run start` there and logs the output. In Neovim, press `Space qe` to open the error dialog. Type to filter, press Enter to jump to the selected error, or press Esc to close. The errors are also loaded into quickfix. Use `:cnext` / `:cprev` to navigate; `:AngularQuickfix` runs the same action.
 
 ---
+
+## React / TypeScript Code Intelligence (LSP)
+
+Language servers start in React/TypeScript projects and **skip any project with `angular.json`**. TypeScript 7+ projects (the current Vite template) use the project's own `tsc --lsp`; older ones use vtsls. Lint warnings come from oxlint (`.oxlintrc.json`) or ESLint (`eslint.config.js`), whichever the project uses.
+
+| Key | Mode | Action |
+|---|---|---|
+| `gd` | Normal | Go to definition |
+| `gR` | Normal | Show references |
+| `gi` / `gt` | Normal | Go to implementation / type definition |
+| `K` | Normal | Hover docs and types (press `K` again to enter the popup) |
+| `Ctrl+s` | Insert | Signature help (function / prop parameters) |
+| `Space ca` | Normal/Visual | Code actions (quick fix, auto-import, extract…) |
+| `Space rn` | Normal | Rename symbol across the project |
+| `Space ci` / `Space cm` | Normal | Organize imports / add missing imports |
+| `Space cl` | Normal | Lint: fix all fixable problems in this file |
+| `Space ch` | Normal | Toggle inlay type hints |
+| `Space d` / `Space D` | Normal | Line diagnostics / all diagnostics in this file |
+| `]d` / `[d` | Normal | Next / previous diagnostic |
+| `Space rs` | Normal | Restart language servers |
+| `:checkhealth vim.lsp` | | See which servers are attached |
+
+**React snippets** in .tsx/.jsx (type the prefix, accept, then `Tab` through the fields): `rafce` component named after the file + `export default`, `rafc` exported component, `us` useState, `ue` / `uec` useEffect (with cleanup), `imd` `import { } from`, `clg` console.log.
+
+---
 ## Completion (blink.cmp)
 
 | Key | Action |
@@ -109,7 +134,7 @@ In an external PowerShell terminal opened in your Angular project, run `& "$env:
 | `Ctrl+e` | Close menu |
 | `Ctrl+b` / `Ctrl+f` | Scroll documentation |
 
-**Emmet:** in HTML/templates type e.g. `div.card>ul>li*3` and accept the Emmet suggestion.
+**Emmet:** in HTML, JSX/TSX and CSS type e.g. `div.card>ul>li*3` and accept the Emmet suggestion (outside Angular projects; in JSX it writes `className`).
 
 ---
 
@@ -144,7 +169,7 @@ Format-on-save is off; enable it in `lua/mehrshad/plugins/formatting.lua`.
 
 | Key | Action |
 |---|---|
-| `gcc` | Toggle comment on line |
+| `gcc` | Toggle comment on line (`{/* */}` inside JSX, `//` elsewhere in .tsx) |
 | `gc{motion}` | Comment motion, e.g. `gcap` (paragraph), `gc3j` |
 | `gc` (Visual) | Comment selection |
 
@@ -174,7 +199,7 @@ Format-on-save is off; enable it in `lua/mehrshad/plugins/formatting.lua`.
 | Command | Purpose |
 |---|---|
 | `:Lazy` | Manage / update plugins |
-| `:Mason` | Manage formatter tools (Prettier, Stylua) |
+| `:Mason` | Manage formatters and language servers |
 | `:TSUpdate` | Update Tree-sitter parsers |
 | `:checkhealth` | Diagnose problems |
 | `:Telescope keymaps` | Search all keymaps |
@@ -192,6 +217,7 @@ All in `%LOCALAPPDATA%\nvim\`:
 | `lua/mehrshad/core/keymaps.lua` | General keymaps |
 | `lua/mehrshad/core/rtl.lua` | Right-to-left display of Persian/Arabic text |
 | `lua/mehrshad/plugins/editor.lua` | Explorer, Telescope, git, UI plugins |
+| `lua/mehrshad/plugins/lsp.lua` | React/TypeScript language servers + LSP keymaps |
 | `lua/mehrshad/plugins/completion.lua` | Autocompletion |
 | `lua/mehrshad/plugins/formatting.lua` | Prettier / formatting |
 | `lua/mehrshad/plugins/treesitter.lua` | Syntax highlighting parsers |

@@ -24,6 +24,8 @@ return {
       formatters_by_ft = {
         typescript = { "prettier" },
         javascript = { "prettier" },
+        typescriptreact = { "prettier" },
+        javascriptreact = { "prettier" },
         html = { "prettier" },
         htmlangular = { "prettier" },
         css = { "prettier" },
@@ -41,6 +43,12 @@ return {
   {
     "WhoIsSethDaniel/mason-tool-installer.nvim",
     dependencies = { "mason-org/mason.nvim" },
-    opts = { ensure_installed = { "prettier", "stylua" } },
+    opts = {
+      ensure_installed = {
+        "prettier", "stylua",
+        -- language servers used by lsp.lua (React / TypeScript)
+        "vtsls", "eslint-lsp", "css-lsp", "emmet-language-server", "json-lsp",
+      },
+    },
   },
 }

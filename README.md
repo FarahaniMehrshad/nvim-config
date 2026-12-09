@@ -1,6 +1,6 @@
 # nvim config
 
-My Neovim configuration for Angular and TypeScript work. [lazy.nvim](https://github.com/folke/lazy.nvim) manages plugins, and Mason installs Prettier and StyLua.
+My Neovim configuration for Angular, React and TypeScript work. [lazy.nvim](https://github.com/folke/lazy.nvim) manages plugins, and Mason installs Prettier, StyLua and the React/TypeScript language servers.
 
 See [CHEATSHEET.md](CHEATSHEET.md) for keymaps and commands.
 
@@ -17,11 +17,12 @@ git clone https://github.com/FarahaniMehrshad/nvim-config "$env:LOCALAPPDATA\nvi
 nvim
 ```
 
-Wait for the first-run plugin and Tree-sitter installs to finish. Run `:MasonToolsInstall` to install any missing formatters, then restart Neovim. `:checkhealth` checks the setup, and `:Lazy restore` reapplies the versions in `lazy-lock.json` to an existing plugin install.
+Wait for the first-run plugin and Tree-sitter installs to finish. Run `:MasonToolsInstall` to install any missing formatters and language servers, then restart Neovim. `:checkhealth` checks the setup, and `:Lazy restore` reapplies the versions in `lazy-lock.json` to an existing plugin install.
 
 ## Notes
 
 - **Angular build errors** come from the project’s `npm run start` output. From your Angular project, run `& "$env:LOCALAPPDATA\nvim\angular-start.ps1"` in an external PowerShell terminal. Use `Space qe` in Neovim to view and jump to errors.
+- **React / TypeScript language servers** start only outside Angular projects (no `angular.json` above the file). Projects on TypeScript 7+ use their own `node_modules/.bin/tsc --lsp`, other projects use vtsls. Linting comes from the project's own oxlint or ESLint, so run `npm install` first. Servers and keymaps are in `lua/mehrshad/plugins/lsp.lua`.
 - **Persian / Arabic text** is displayed right-to-left via an overlay. `:RtlToggle` turns it off. Windows Terminal uses the US layout for shortcuts while Neovim has focus. Use `Ctrl+^` in Insert mode or search, or `:PersianInput`, to toggle Persian text.
 - **Git Workbench** is installed by lazy.nvim from the GitHub repository at the commit in `lua/mehrshad/plugins/git-workbench.lua`. Open it with `Space w w` or `:GitWorkbench`. For local development, set `NVIM_GIT_WORKBENCH_DEV` to your checkout before starting Neovim. To adopt a newer published commit, update the plugin spec and run `:Lazy update git-workbench.nvim` to refresh `lazy-lock.json`. [Git Workbench](https://github.com/FarahaniMehrshad/git-workbench.nvim)
 - **Python provider** uses Neovim’s discovery by default. If you use Python-based plugins with a dedicated environment, set `NVIM_PYTHON3_HOST_PROG` to its Python executable with `pynvim` installed.

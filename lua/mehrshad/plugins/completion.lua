@@ -3,7 +3,7 @@ return {
   "saghen/blink.cmp",
   version = "1.*", -- release tag => downloads prebuilt fuzzy-matcher binary
   event = { "InsertEnter", "CmdlineEnter" },
-  dependencies = { "rafamadriz/friendly-snippets" }, -- Angular/TS/HTML snippets
+  dependencies = { "rafamadriz/friendly-snippets" }, -- TS/HTML/React snippets (rafce, useState...)
   opts = {
     -- <C-space> open menu, <C-n>/<C-p> or Up/Down navigate, <C-y> accept, <C-e> close
     -- Tab/S-Tab also navigate and jump through snippet placeholders
@@ -19,7 +19,7 @@ return {
       menu = { border = "rounded" },
       ghost_text = { enabled = true },
     },
-    sources = { default = { "path", "snippets", "buffer" } },
+    sources = { default = { "lsp", "path", "snippets", "buffer" } },
     fuzzy = { implementation = "prefer_rust_with_warning" },
   },
 }
