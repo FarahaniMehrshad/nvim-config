@@ -252,6 +252,7 @@ return {
         return not (is_persian_alias and vim.startswith(mapping.lhs, vim.g.mapleader))
       end,
       spec = {
+        { "<leader>a", group = "AI agents" },
         { "<leader>f", group = "find" },
         { "<leader>m", group = "marks" },
         { "<leader>g", group = "git" },

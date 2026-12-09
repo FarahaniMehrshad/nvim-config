@@ -82,6 +82,24 @@
 
 ---
 
+## AI Agents (sidekick.nvim: Codex, Cursor)
+
+| Key | Mode | Action |
+|---|---|---|
+| `Space ax` / `Space au` | Normal | Open / hide Codex / Cursor agent in the right panel |
+| `Space aa` | Normal | Toggle the last-used agent |
+| `Space as` | Normal | Pick an agent |
+| `Space av` | Visual | Send the selection (file + line range + text) to the agent |
+| `Space at` | Normal/Visual | Send "this" (cursor position or selection) |
+| `Space af` | Normal | Send the current file |
+| `Space ap` | Normal/Visual | Pick a prompt (explain, fix, review, tests…) |
+| `Space ad` | Normal | Close the agent session |
+| `Ctrl+.` | Any | Jump between editor and agent panel |
+
+**Inside the agent panel:** `Ctrl+q` normal mode, `q` (Normal) hide, `Ctrl+p` insert a prompt/context, `Ctrl+f` / `Ctrl+b` pick a file / buffer to mention, `Ctrl+h` back to the editor.
+
+---
+
 ## Line Marks
 
 | Key | Action |
@@ -220,5 +238,6 @@ All in `%LOCALAPPDATA%\nvim\`:
 | `lua/mehrshad/plugins/lsp.lua` | React/TypeScript language servers + LSP keymaps |
 | `lua/mehrshad/plugins/completion.lua` | Autocompletion |
 | `lua/mehrshad/plugins/formatting.lua` | Prettier / formatting |
+| `lua/mehrshad/plugins/ai.lua` | AI agent panel (Codex, Cursor) |
 | `lua/mehrshad/plugins/treesitter.lua` | Syntax highlighting parsers |
 | `lua/mehrshad/plugins/colorscheme.lua` | cyberdream theme |
