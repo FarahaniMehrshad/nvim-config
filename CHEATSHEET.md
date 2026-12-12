@@ -27,7 +27,7 @@
 | `Space se` | Make splits equal size |
 | `Space sx` | Close current split |
 | `Space sm` | Maximize / restore current split |
-| Ctrl + `` ` `` | Toggle terminal in the focused file's folder |
+| Ctrl + `` ` `` / `Space tt` | Toggle terminal in the focused file's folder |
 | `Ctrl+h` / `Ctrl+j` / `Ctrl+k` / `Ctrl+l` | Move to left / down / up / right window |
 | `Ctrl+w w` | Cycle through windows |
 | `Ctrl+w p` | Jump to previous window |

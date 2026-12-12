@@ -9,7 +9,11 @@ return {
     opts = {
       nes = { enabled = false }, -- Copilot "next edit suggestions" not wanted, only the CLIs
       cli = {
-        win = { layout = "right", split = { width = 80 } },
+        win = {
+          layout = "right",
+          -- Preferred width; window_layout.lua keeps at least 56 cols when space is tight.
+          split = { width = 80 },
+        },
         picker = "telescope",
       },
     },

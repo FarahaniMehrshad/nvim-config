@@ -63,7 +63,11 @@ local python = vim.env.NVIM_PYTHON3_HOST_PROG
 if python and python ~= "" then vim.g.python3_host_prog = python end
 
 -- Diagnostics (errors/warnings from LSP)
+-- TypeScript 7's `tsc --lsp` only *pulls* diagnostics after didChange; with the
+-- default update_in_insert=false, fixed errors can sit on screen until you leave
+-- Insert and the next pull finishes.
 vim.diagnostic.config({
+  update_in_insert = true,
   virtual_text = { spacing = 2, prefix = "●" },
   severity_sort = true,
   float = { border = "rounded", source = true },
@@ -105,15 +109,53 @@ vim.api.nvim_create_autocmd("BufWinEnter", {
 })
 
 -- Save modified files when leaving Insert mode, a buffer, or Neovim focus.
+-- Skip when the file was deleted outside Neovim (e.g. by an agent) — writing
+-- then prompts / can freeze a TUI waiting on a dialog that never shows.
 vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave", "FocusLost" }, {
   group = vim.api.nvim_create_augroup("AutoSave", { clear = true }),
   callback = function(event)
-    local opts = vim.bo[event.buf]
-    if opts.buftype == "" and opts.modified and not opts.readonly
-      and vim.api.nvim_buf_get_name(event.buf) ~= "" then
-      vim.api.nvim_buf_call(event.buf, function()
-        vim.cmd("silent update")
-      end)
+    local buf = event.buf
+    if not vim.api.nvim_buf_is_valid(buf) then return end
+    local opts = vim.bo[buf]
+    local name = vim.api.nvim_buf_get_name(buf)
+    if opts.buftype ~= "" or not opts.modified or opts.readonly or name == "" then
+      return
     end
+    if not vim.uv.fs_stat(name) then return end
+    vim.api.nvim_buf_call(buf, function()
+      pcall(vim.cmd, "silent update")
+    end)
+  end,
+})
+
+-- When a file open in a buffer is deleted/changed on disk, avoid the blocking
+-- "file no longer available" prompt and drop deleted buffers cleanly.
+vim.api.nvim_create_autocmd("FileChangedShell", {
+  group = vim.api.nvim_create_augroup("ExternalFileChange", { clear = true }),
+  callback = function(event)
+    if vim.v.fcs_reason == "deleted" then
+      vim.v.fcs_choice = ""
+      local buf = event.buf
+      vim.schedule(function()
+        if vim.api.nvim_buf_is_valid(buf) then
+          pcall(vim.api.nvim_buf_delete, buf, { force = true })
+        end
+      end)
+      return
+    end
+    -- Unmodified buffer changed on disk → reload quietly.
+    if not vim.bo[event.buf].modified then
+      vim.v.fcs_choice = "reload"
+    else
+      vim.v.fcs_choice = ""
+    end
+  end,
+})
+
+-- Notice external deletes/changes without waiting for the next write attempt.
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold" }, {
+  group = vim.api.nvim_create_augroup("Checktime", { clear = true }),
+  callback = function()
+    pcall(vim.cmd, "checktime")
   end,
 })

@@ -72,4 +72,9 @@ local function toggle_terminal()
   vim.cmd.startinsert()
 end
 
-vim.keymap.set({ "n", "i", "t" }, "<C-`>", toggle_terminal, { desc = "Toggle terminal in file's folder" })
+-- <C-`> only arrives as itself with enhanced keyboard protocols (e.g. kitty).
+-- In plain terminal encoding, Ctrl+` becomes NUL, which Neovim sees as <C-@>.
+local terminal_opts = { desc = "Toggle terminal in file's folder" }
+vim.keymap.set({ "n", "i", "t" }, "<C-`>", toggle_terminal, terminal_opts)
+vim.keymap.set({ "n", "i", "t" }, "<C-@>", toggle_terminal, terminal_opts)
+vim.keymap.set("n", "<leader>tt", toggle_terminal, terminal_opts)

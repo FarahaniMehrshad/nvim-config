@@ -54,6 +54,12 @@ local function skip_angular(name)
     root_dir = function(bufnr, start)
       if vim.fs.root(bufnr, "angular.json") then return end
       if only_if[name] and not only_if[name](bufnr) then return end
+      -- tsc also attaches to *.module.css; skip plain CSS buffers
+      if name == "tsc" then
+        local ft = vim.bo[bufnr].filetype
+        local file = vim.api.nvim_buf_get_name(bufnr)
+        if ft == "css" and not file:match("%.module%.css$") then return end
+      end
       -- some lspconfig root checks report "no project" as nil; don't start a rootless server then
       local function on_dir(dir) if dir then start(dir) end end
       if type(root_dir) == "function" then return root_dir(bufnr, on_dir) end
@@ -94,11 +100,32 @@ return {
       })
 
       -- Start the project's own binaries by their real (.cmd) path.
+      -- Attach to CSS so *.module.css class types refresh in components (see skip_angular).
+      -- `tsc --lsp` uses pull diagnostics only (no push). Keep debounce short so Neovim
+      -- re-requests textDocument/diagnostic soon after each edit.
       vim.lsp.config("tsc", {
+        flags = { debounce_text_changes = 100 },
         cmd = function(dispatchers, config)
           local bin = local_bin(config.root_dir, "tsc") or "tsc"
           return vim.lsp.rpc.start({ bin, "--lsp", "--stdio" }, dispatchers)
         end,
+        filetypes = {
+          "javascript",
+          "javascriptreact",
+          "typescript",
+          "typescriptreact",
+          "css",
+        },
+        settings = {
+          ["js/ts"] = {
+            preferences = {
+              includeCompletionsForModuleExports = true,
+              includeCompletionsWithSnippetText = true,
+              importModuleSpecifier = "relative",
+              jsxAttributeCompletionStyle = "auto",
+            },
+          },
+        },
       })
       vim.lsp.config("oxlint", {
         cmd = function(dispatchers, config)
@@ -124,6 +151,52 @@ return {
         skip_angular(name)
       end
       vim.lsp.enable(servers)
+
+      -- Force the pending didChange flush so pull-diagnostic clients (tsc, oxlint)
+      -- re-request diagnostics as soon as you leave Insert or save — instead of
+      -- waiting out the full debounce while stale errors stay painted.
+      vim.api.nvim_create_autocmd({ "InsertLeave", "BufWritePost" }, {
+        group = vim.api.nvim_create_augroup("LspFlushPullDiagnostics", { clear = true }),
+        callback = function(ev)
+          if not vim.api.nvim_buf_is_valid(ev.buf) then return end
+          local name = vim.api.nvim_buf_get_name(ev.buf)
+          if name ~= "" and not vim.uv.fs_stat(name) then return end
+          for _, client in pairs(vim.lsp.get_clients({ bufnr = ev.buf })) do
+            pcall(function()
+              require("vim.lsp._changetracking").flush(client, ev.buf)
+            end)
+          end
+        end,
+      })
+
+      -- After editing a CSS module, regenerate *.module.d.css.ts so `styles.foo`
+      -- errors clear without waiting for the next `npm run css:types` / predev.
+      vim.api.nvim_create_autocmd("BufWritePost", {
+        group = vim.api.nvim_create_augroup("CssModuleTypes", { clear = true }),
+        pattern = "*.module.css",
+        callback = function(ev)
+          local root = vim.fs.root(ev.buf, { "package-lock.json", "package.json" })
+          if not root then return end
+          local script = vim.fs.joinpath(root, "scripts", "generate-css-types.mjs")
+          if not vim.uv.fs_stat(script) then return end
+          vim.system(
+            { "npm", "run", "css:types", "--silent" },
+            { cwd = root },
+            function(obj)
+              if obj.code ~= 0 then return end
+              vim.schedule(function()
+                for _, client in pairs(vim.lsp.get_clients({ name = "tsc" })) do
+                  for bufnr in pairs(client.attached_buffers or {}) do
+                    pcall(function()
+                      require("vim.lsp._changetracking").flush(client, bufnr)
+                    end)
+                  end
+                end
+              end)
+            end
+          )
+        end,
+      })
 
       -- Buffer-local keymaps once a server attaches
       vim.api.nvim_create_autocmd("LspAttach", {
